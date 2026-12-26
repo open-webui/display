@@ -1,12 +1,13 @@
 [project]
 name = "odisplay"
-version = "0.1.0"
+version = "0.1.1"
 description = "Turn any screen into a visual interface for your agents."
 readme = "README.md"
 authors = [{ name = "Open WebUI, Inc." }]
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
 dependencies = [
+    "click>=8.1,<9",
     "fastapi>=0.168.5,<1",
     "filetype>=1.2,<2",
     "pydantic>=2,<3",
@@ -25,7 +26,7 @@ Repository = "https://github.com/open-webui/display"
 Changelog = "https://github.com/open-webui/display/blob/main/CHANGELOG.md"
 
 [project.scripts]
-odisplay = "odisplay.__main__:main"
+odisplay = "odisplay.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]

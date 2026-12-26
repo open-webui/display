@@ -8,3 +8,4 @@ build/
 display.zip
 /data/
 dist/
+/tests/

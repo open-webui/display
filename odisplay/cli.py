@@ -1,0 +1,112 @@
+import os
+import secrets
+import tomllib
+from pathlib import Path
+
+import click
+import uvicorn
+
+
+def server_options(command):
+    command = click.option("--isolated", is_flag=True, help="Ignore system and user configuration.")(command)
+    command = click.option("--cwd", type=click.Path(exists=True, file_okay=False, path_type=Path),
+                           help="Working directory for display.key and data/.")(command)
+    command = click.option("--config", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+                           help="Use this TOML file instead of the user config.")(command)
+    command = click.option("--api-key", help="API key (or set DISPLAY_KEY).")(command)
+    command = click.option("--port", type=click.IntRange(0, 65535), help="Bind port (default 8000).")(command)
+    return click.option("--host", help="Bind host (default 0.0.0.0).")(command)
+
+
+@click.group(invoke_without_command=True)
+@click.version_option(package_name="odisplay")
+@server_options
+@click.pass_context
+def main(ctx: click.Context, **options) -> None:
+    """Run Open WebUI Display. Defaults to the run command."""
+    if ctx.invoked_subcommand is None:
+        ctx.invoke(run, **options)
+    else:
+        ctx.default_map = {ctx.invoked_subcommand: options}
+
+
+@main.command()
+@server_options
+def run(**options) -> None:
+    """Start the viewer and REST API."""
+    start(**options)
+
+
+@main.command()
+@click.option("--transport", type=click.Choice(["stdio", "streamable-http"]), default="stdio", show_default=True)
+@server_options
+def mcp(transport: str, **options) -> None:
+    """Connect over stdio or serve Display with MCP over HTTP."""
+    start(transport=transport, **options)
+
+
+def start(host: str | None, port: int | None, api_key: str | None, config: Path | None,
+          cwd: Path | None, isolated: bool, transport: str | None = None) -> None:
+    if transport:
+        try:
+            from . import mcp_server
+        except ModuleNotFoundError as exc:
+            if exc.name != "fastmcp":
+                raise
+            raise click.ClickException("Install odisplay[mcp] or run uvx --from 'odisplay[mcp]' odisplay mcp") from exc
+
+    # A remote stdio target must never receive a local key implicitly.
+    url = os.getenv("DISPLAY_URL")
+    remote = transport == "stdio" and bool(url)
+    settings = {}
+    home = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
+    system = Path("/etc/odisplay/config.toml")
+    user = config or home / "odisplay/config.toml"
+    try:
+        if not isolated and not remote and system.is_file():
+            settings.update(tomllib.loads(system.read_text(encoding="utf-8")))
+        if config or (not isolated and not remote and user.is_file()):
+            settings.update(tomllib.loads(user.read_text(encoding="utf-8")))
+        if cwd:
+            os.chdir(cwd)
+
+        if api_key is None:
+            api_key = os.getenv("DISPLAY_KEY")
+            key_file = os.getenv("DISPLAY_KEY_FILE")
+            if api_key is not None and key_file is not None:
+                raise click.UsageError("DISPLAY_KEY and DISPLAY_KEY_FILE are mutually exclusive.")
+            if key_file:
+                api_key = Path(key_file).read_text().strip()
+
+        api_key = api_key or settings.get("api_key")
+        if api_key is not None and not isinstance(api_key, str):
+            raise click.UsageError("api_key must be a string.")
+
+        saved = Path("display.key")
+        if not api_key and not remote:
+            if not saved.exists() and transport != "stdio":
+                with os.fdopen(os.open(saved, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+                    file.write(secrets.token_hex(32) + "\n")
+            if saved.is_file():
+                api_key = saved.read_text().strip()
+                if transport != "stdio":
+                    click.echo(f"API key stored in {saved.resolve()}")
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    if not api_key or not api_key.strip():
+        raise click.UsageError("Set DISPLAY_KEY or pass --api-key.")
+    if transport == "stdio":
+        mcp_server.stdio((url or "http://127.0.0.1:8000").rstrip("/"), api_key)
+        return
+
+    host = host or settings.get("host", "0.0.0.0")
+    port = port if port is not None else settings.get("port", 8000)
+    if not isinstance(host, str) or not host or type(port) is not int or not 0 <= port <= 65535:
+        raise click.UsageError("Expected a host string and a port between 0 and 65535.")
+
+    os.environ["DISPLAY_KEY"] = api_key
+    from .main import app
+
+    server = mcp_server.http_app() if transport else app
+    uvicorn.run(server, host=host, port=port, proxy_headers=False)

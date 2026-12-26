@@ -34,6 +34,14 @@ uvx odisplay
 
 Open [localhost:8000](http://localhost:8000) fullscreen. Give agents the trusted LAN or VPN URL and the key in `display.key`.
 
+```sh
+uvx odisplay run --host 0.0.0.0 --port 8000 --api-key "$DISPLAY_KEY"
+```
+
+Set a key with `--api-key`, `DISPLAY_KEY` or `DISPLAY_KEY_FILE`. An empty `--api-key ""` uses the TOML key or `display.key`, creating one if needed.
+
+Both `run` and `mcp` accept `--cwd` and `--config`. TOML supports `host`, `port` and `api_key`.
+
 From source, run `npm ci && npm run build` once (Node 22.12+), then `uv run odisplay`.
 
 ### MCP
@@ -57,7 +65,7 @@ docker run -d --network host --restart unless-stopped \
   -e DISPLAY_KEY -v display-data:/app/data display
 ```
 
-For MCP, append `python -m odisplay mcp --transport streamable-http` to the `docker run` command.
+For MCP, append `odisplay mcp --transport streamable-http` to the `docker run` command.
 
 ### Defaults
 

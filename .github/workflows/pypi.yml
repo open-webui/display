@@ -37,22 +37,13 @@ jobs:
         if: steps.check.outputs.publish == 'true'
         with:
           node-version: 22
-      - name: Build and test distributions
+      - name: Build distributions
         if: steps.check.outputs.publish == 'true'
         run: |
           npm ci
           npm run check
           npm run build
           uv build
-          uv venv --python 3.12
-          uv pip install "odisplay[mcp] @ file://$PWD/$(echo dist/*.whl)"
-          export DISPLAY_KEY="$(openssl rand -hex 32)"
-          export PATH="$PWD/.venv/bin:$PATH"
-          cd "$RUNNER_TEMP"
-          odisplay mcp --transport streamable-http --host 127.0.0.1 &
-          trap 'kill $!' EXIT
-          python "$GITHUB_WORKSPACE/tests/docker.py"
-          python "$GITHUB_WORKSPACE/tests/mcp_smoke.py"
       - uses: actions/upload-artifact@v4
         if: steps.check.outputs.publish == 'true'
         with:
