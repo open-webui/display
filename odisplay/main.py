@@ -11,6 +11,7 @@ from typing import Annotated
 from urllib.parse import quote, unquote
 
 import filetype
+import uvicorn
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Response, Security, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
@@ -45,6 +46,18 @@ timer: asyncio.TimerHandle | None = None
 current = None
 displayed_files: set[str] = set()
 changed = asyncio.Event()
+stopping = False
+
+
+class DisplayServer(uvicorn.Server):
+    async def shutdown(self, sockets=None) -> None:
+        # Uvicorn waits for HTTP streams to finish before running lifespan shutdown.
+        global stopping
+        stopping = True
+        if timer:
+            timer.cancel()
+        changed.set()
+        await super().shutdown(sockets)
 
 
 async def verify_api_key(api_key: str | None = Security(api_key_header)) -> None:
@@ -69,7 +82,7 @@ async def index() -> FileResponse:
 
 @app.get("/events", include_in_schema=False, response_class=EventSourceResponse)
 async def events() -> AsyncIterator[str | None]:
-    while True:
+    while not stopping:
         event = changed
         yield current
         await event.wait()

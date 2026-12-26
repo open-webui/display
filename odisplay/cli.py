@@ -106,7 +106,7 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
         raise click.UsageError("Expected a host string and a port between 0 and 65535.")
 
     os.environ["DISPLAY_KEY"] = api_key
-    from .main import app
+    from .main import DisplayServer, app
 
     server = mcp_server.http_app() if transport else app
-    uvicorn.run(server, host=host, port=port, proxy_headers=False)
+    DisplayServer(uvicorn.Config(server, host=host, port=port, proxy_headers=False)).run()
