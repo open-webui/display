@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.5] - 2026-12-26
+
+### Added
+
+- Display prints its installed version when the server starts.
+- The viewer requests a screen wake lock while visible, including on the standby clock. Use localhost or HTTPS.
+
+### Changed
+
+- The standby screen shows a small Open WebUI logo in the top-left corner.
+
 ## [0.1.4] - 2026-12-26
 
 ### Fixed

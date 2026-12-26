@@ -1,6 +1,7 @@
 import os
 import secrets
 import tomllib
+from importlib.metadata import version
 from pathlib import Path
 
 import click
@@ -54,6 +55,9 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
             if exc.name != "fastmcp":
                 raise
             raise click.ClickException("Install odisplay[mcp] or run uvx --from 'odisplay[mcp]@latest' odisplay mcp") from exc
+
+    if transport != "stdio":
+        click.echo(f"Open WebUI Display v{version('odisplay')}")
 
     # A remote stdio target must never receive a local key implicitly.
     url = os.getenv("DISPLAY_URL")

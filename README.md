@@ -34,6 +34,8 @@ uvx odisplay@latest
 
 Open [localhost:8000](http://localhost:8000) or `http://<server-ip>:8000/` fullscreen on any device.
 
+To keep the screen awake, use localhost or HTTPS and keep the tab visible. On Ubuntu, you can also disable **Screen Blank** and **Automatic Suspend** in **Settings → Power**.
+
 Anyone who can reach the server can see the live screen and its linked media. Use a trusted LAN or VPN. Give agents the server URL and the key in `display.key`.
 
 ```sh

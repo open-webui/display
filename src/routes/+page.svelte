@@ -43,6 +43,36 @@
   }
 
   onMount(() => {
+    if (!navigator.wakeLock) return;
+    let lock: WakeLockSentinel | undefined;
+    let pending = false;
+    let mounted = true;
+
+    async function keepAwake() {
+      if (document.hidden || pending || (lock && !lock.released)) return;
+      pending = true;
+      try {
+        lock = await navigator.wakeLock.request('screen');
+        if (!mounted || document.hidden) await lock.release();
+      } catch {
+        // The browser or device may deny the request to save power.
+      } finally {
+        pending = false;
+      }
+    }
+
+    keepAwake();
+    document.addEventListener('visibilitychange', keepAwake);
+    document.addEventListener('fullscreenchange', keepAwake);
+    return () => {
+      mounted = false;
+      document.removeEventListener('visibilitychange', keepAwake);
+      document.removeEventListener('fullscreenchange', keepAwake);
+      void lock?.release();
+    };
+  });
+
+  onMount(() => {
     let saved = null;
     try { saved = localStorage.getItem('theme'); } catch {}
     dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;

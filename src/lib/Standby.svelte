@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import logo from './open-webui.png';
 
   let { status, dark, toggleTheme }: {
     status: string;
@@ -28,7 +29,7 @@
 
 <div class="grid h-dvh grid-rows-[4rem_1fr_4rem]">
   <header class="flex items-center gap-2 px-5">
-    <span class="mr-auto tracking-tight">Open WebUI Display</span>
+    <img src={logo} alt="Open WebUI Display" class="mr-auto size-7 dark:invert" />
     <button class="control" onclick={toggleTheme} aria-pressed={dark} aria-label="Dark mode" title="Toggle dark mode">
       <svg class="dark:hidden" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>
       <svg class="hidden dark:block" viewBox="0 0 24 24">
