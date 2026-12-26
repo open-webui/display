@@ -60,11 +60,12 @@ MCP transfers media as base64 up to 2 MiB by default. Use `/files` for larger up
 
 ### Docker on Linux
 
+Run the prebuilt image for AMD64 or ARM64.
+
 ```sh
-docker build -t display .
 export DISPLAY_KEY="$(openssl rand -hex 32)"
-docker run -d --network host --restart unless-stopped \
-  -e DISPLAY_KEY -v display-data:/app/data display
+docker run -d --pull=always --network host --restart unless-stopped \
+  -e DISPLAY_KEY -v display-data:/app/data ghcr.io/open-webui/display:latest
 ```
 
 For MCP, append `odisplay mcp --transport streamable-http` to the `docker run` command.
