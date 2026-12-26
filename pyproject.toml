@@ -1,6 +1,9 @@
 [project]
-name = "display"
+name = "odisplay"
 version = "0.1.0"
+description = "Turn any screen into a visual interface for your agents."
+readme = "README.md"
+authors = [{ name = "Open WebUI, Inc." }]
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
 dependencies = [
@@ -11,3 +14,25 @@ dependencies = [
     "starlette>=0.49.1",
     "uvicorn>=0.30,<1",
 ]
+
+[project.optional-dependencies]
+mcp = [
+    "fastmcp>=4.2.11,<5",
+]
+
+[project.urls]
+Repository = "https://github.com/open-webui/display"
+Changelog = "https://github.com/open-webui/display/blob/main/CHANGELOG.md"
+
+[project.scripts]
+odisplay = "odisplay.__main__:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build]
+artifacts = ["/odisplay/build"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/odisplay", "/CHANGELOG.md", "/src", "/package*.json", "/svelte.config.js", "/tsconfig.json", "/vite.config.ts", "/main.py"]

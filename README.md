@@ -28,13 +28,25 @@ Upload assets to `/files` and reference them by URL. [API docs](http://localhost
 
 ## Run
 
-From source, build once with `npm ci && npm run build` (Node 22.12+). The ZIP is prebuilt.
-
 ```sh
-uv run main.py
+uvx odisplay
 ```
 
-Open [localhost:8000](http://localhost:8000) fullscreen. Use the server’s trusted LAN or VPN URL and the key in `display.key`.
+Open [localhost:8000](http://localhost:8000) fullscreen. Give agents the trusted LAN or VPN URL and the key in `display.key`.
+
+From source, run `npm ci && npm run build` once (Node 22.12+), then `uv run odisplay`.
+
+### MCP
+
+Serve the viewer, REST API and MCP together.
+
+```sh
+uvx --from 'odisplay[mcp]' odisplay mcp --transport streamable-http
+```
+
+Connect to `$DISPLAY_URL/mcp` with `Authorization: Bearer $DISPLAY_KEY`. For stdio, set `DISPLAY_URL` and `DISPLAY_KEY` in the client and run `uvx --from 'odisplay[mcp]' odisplay mcp`.
+
+MCP transfers media as base64 up to 2 MiB by default. Use `/files` for larger uploads.
 
 ### Docker on Linux
 
@@ -45,12 +57,15 @@ docker run -d --network host --restart unless-stopped \
   -e DISPLAY_KEY -v display-data:/app/data display
 ```
 
+For MCP, append `python -m odisplay mcp --transport streamable-http` to the `docker run` command.
+
 ### Defaults
 
 ```sh
 DISPLAY_DATA=data/
 MAX_HTML_MB=2
 MAX_UPLOAD_MIB=500
+MAX_MCP_FILE_MIB=2
 ALLOWED_EXTENSIONS=mp4,png,jpg,jpeg,gif,webp
 ```
 
