@@ -1,0 +1,22 @@
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS frontend
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY svelte.config.js tsconfig.json vite.config.ts ./
+COPY src/ src/
+RUN npm run check && npm run build
+
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY pyproject.toml uv.lock ./
+RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0,source=/uv,target=/bin/uv \
+    uv sync --locked --no-dev --no-cache
+ENV PATH="/app/.venv/bin:$PATH"
+COPY main.py LICENSE ./
+COPY --from=frontend /app/build ./build
+RUN mkdir /app/data && chown 10001:10001 /app/data
+USER 10001:10001
+EXPOSE 8000
+HEALTHCHECK --interval=30s --start-period=5s --timeout=5s CMD ["python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/', timeout=3).close()"]
+CMD ["python", "main.py"]
