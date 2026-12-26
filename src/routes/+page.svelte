@@ -10,6 +10,8 @@
   let frame = $state<HTMLIFrameElement>();
   let timer: number;
   let idle = false;
+  let lastX: number;
+  let lastY: number;
 
   function setIdle(hidden: boolean) {
     idle = hidden;
@@ -17,7 +19,12 @@
     frame?.contentWindow?.postMessage({ displayIdle: hidden }, '*');
   }
 
-  function showCursor() {
+  function showCursor(event?: Pick<PointerEvent, 'type' | 'screenX' | 'screenY'>) {
+    if (event) {
+      if (event.type === 'pointermove' && event.screenX === lastX && event.screenY === lastY) return;
+      lastX = event.screenX;
+      lastY = event.screenY;
+    }
     if (idle) setIdle(false);
     clearTimeout(timer);
     timer = window.setTimeout(() => setIdle(true), 3000);
@@ -25,7 +32,7 @@
 
   function onMessage(event: MessageEvent) {
     if (!frame || event.source !== frame.contentWindow) return;
-    if (event.data === 'display:pointer') showCursor();
+    if (event.data?.displayPointer) showCursor(event.data.displayPointer);
     if (event.data === 'display:ready') setIdle(idle);
   }
 

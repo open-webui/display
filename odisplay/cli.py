@@ -109,4 +109,8 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
     from .main import DisplayServer, app
 
     server = mcp_server.http_app() if transport else app
-    DisplayServer(uvicorn.Config(server, host=host, port=port, proxy_headers=False)).run()
+    uvicorn_config = uvicorn.Config(server, host=host, port=port, proxy_headers=False)
+    try:
+        DisplayServer(uvicorn_config).run()
+    except KeyboardInterrupt:
+        pass

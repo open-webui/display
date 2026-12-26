@@ -9,7 +9,9 @@
     }
   });
   for (const type of ['pointermove', 'pointerdown']) {
-    addEventListener(type, () => parent.postMessage('display:pointer', '*'), true);
+    addEventListener(type, ({ screenX, screenY }) => {
+      parent.postMessage({ displayPointer: { type, screenX, screenY } }, '*');
+    }, true);
   }
   parent.postMessage('display:ready', '*');
 </script>
