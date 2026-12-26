@@ -1,11 +1,33 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import cursor from '$lib/cursor.html?raw';
   import Standby from '$lib/Standby.svelte';
 
   let html = $state<string | null>(null);
   let revision = $state(0);
   let status = $state('Connecting');
   let dark = $state(false);
+  let frame = $state<HTMLIFrameElement>();
+  let timer: number;
+  let idle = false;
+
+  function setIdle(hidden: boolean) {
+    idle = hidden;
+    document.documentElement.toggleAttribute('data-display-idle', hidden);
+    frame?.contentWindow?.postMessage({ displayIdle: hidden }, '*');
+  }
+
+  function showCursor() {
+    if (idle) setIdle(false);
+    clearTimeout(timer);
+    timer = window.setTimeout(() => setIdle(true), 3000);
+  }
+
+  function onMessage(event: MessageEvent) {
+    if (!frame || event.source !== frame.contentWindow) return;
+    if (event.data === 'display:pointer') showCursor();
+    if (event.data === 'display:ready') setIdle(idle);
+  }
 
   function toggleTheme() {
     dark = !dark;
@@ -19,6 +41,7 @@
     dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
     document.documentElement.classList.toggle('dark', dark);
 
+    showCursor();
     const stream = new EventSource('/events');
     stream.onopen = () => status = 'Connected';
     stream.onerror = () => status = 'Reconnecting';
@@ -26,10 +49,15 @@
       html = JSON.parse(event.data);
       revision++;
     };
-    return () => stream.close();
+    return () => {
+      stream.close();
+      clearTimeout(timer);
+      document.documentElement.removeAttribute('data-display-idle');
+    };
   });
 </script>
 
+<svelte:window onpointermove={showCursor} onpointerdown={showCursor} onmessage={onMessage} />
 <svelte:head><title>Display</title></svelte:head>
 
 {#if html === null}
@@ -37,6 +65,6 @@
 {:else}
   {#key revision}
     <iframe class="fixed inset-0 size-full bg-white" title="Agent content"
-      sandbox="allow-scripts" srcdoc={html}></iframe>
+      bind:this={frame} sandbox="allow-scripts" srcdoc={html + cursor}></iframe>
   {/key}
 {/if}

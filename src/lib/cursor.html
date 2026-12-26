@@ -1,0 +1,15 @@
+<style>
+  :root[data-display-idle], :root[data-display-idle] * { cursor: none !important }
+</style>
+<script>
+  // Pointer events don't bubble out of the sandbox.
+  addEventListener('message', event => {
+    if (event.source === parent && typeof event.data?.displayIdle === 'boolean') {
+      document.documentElement.toggleAttribute('data-display-idle', event.data.displayIdle);
+    }
+  });
+  for (const type of ['pointermove', 'pointerdown']) {
+    addEventListener(type, () => parent.postMessage('display:pointer', '*'), true);
+  }
+  parent.postMessage('display:ready', '*');
+</script>

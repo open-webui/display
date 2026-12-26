@@ -15,3 +15,7 @@
   }
   :fullscreen .expand, :root:not(:fullscreen) .collapse { display: none }
 }
+
+:root[data-display-idle], :root[data-display-idle] * {
+  cursor: none !important;
+}
