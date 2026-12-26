@@ -32,7 +32,9 @@ Upload assets to `/files` and reference them by URL. [API docs](http://localhost
 uvx odisplay@latest
 ```
 
-Open [localhost:8000](http://localhost:8000) fullscreen. Give agents the trusted LAN or VPN URL and the key in `display.key`.
+Open [localhost:8000](http://localhost:8000) or `http://<server-ip>:8000/` fullscreen on any device.
+
+Anyone who can reach the server can see the live screen and its linked media. Use a trusted LAN or VPN. Give agents the server URL and the key in `display.key`.
 
 ```sh
 uvx odisplay@latest run --host 0.0.0.0 --port 8000 --api-key "$DISPLAY_KEY"

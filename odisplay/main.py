@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from itertools import cycle
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import filetype
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Response, Security, UploadFile
@@ -43,6 +43,7 @@ if not KEY:
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="Server DISPLAY_KEY")
 timer: asyncio.TimerHandle | None = None
 current = None
+displayed_files: set[str] = set()
 changed = asyncio.Event()
 
 
@@ -59,19 +60,14 @@ def is_local(request: Request) -> bool:
     )
 
 
-async def require_local(request: Request) -> None:
-    if not is_local(request):
-        raise HTTPException(403, "Open the display on localhost")
-
-
-@app.get("/", include_in_schema=False, dependencies=[Depends(require_local)])
+@app.get("/", include_in_schema=False)
 async def index() -> FileResponse:
     return FileResponse(frontend / "index.html", headers={
         "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"
     })
 
 
-@app.get("/events", include_in_schema=False, dependencies=[Depends(require_local)], response_class=EventSourceResponse)
+@app.get("/events", include_in_schema=False, response_class=EventSourceResponse)
 async def events() -> AsyncIterator[str | None]:
     while True:
         event = changed
@@ -168,9 +164,10 @@ async def set_display(data: Annotated[DisplayRequest, Body(openapi_examples={
     loop = asyncio.get_running_loop()
 
     def advance() -> None:
-        global current, changed, timer
+        global current, displayed_files, changed, timer
         item = next(items, None)
         current = item.content if item else None
+        displayed_files = {unquote(path) for path in re.findall(r"""/files/([^/?"'`#<>()\r\n]+)""", current or "")}
         changed.set()
         changed = asyncio.Event()
         timer = loop.call_later(item.duration, advance) if item and item.duration else None
@@ -215,8 +212,8 @@ Filename = Annotated[str, PathParam(description="Stored filename returned by POS
     responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}},
 )
 async def download_file(name: Filename, request: Request, api_key: str | None = Security(api_key_header)) -> FileResponse:
-    """Download media bytes. Only the local viewer can omit the API key."""
-    if not is_local(request):
+    """Remote viewers can read media linked in the current HTML. Other downloads require the API key."""
+    if not is_local(request) and name not in displayed_files:
         await verify_api_key(api_key)
     return FileResponse(file_path(name), headers={"Cache-Control": "no-store"})
 
