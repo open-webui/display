@@ -4,19 +4,20 @@ import re
 import secrets
 import shutil
 import tempfile
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
 
 import filetype
 import uvicorn
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Security
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Response, Security, UploadFile
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from fastapi.security import APIKeyHeader
 from fastapi.sse import EventSourceResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, model_validator
-from starlette.datastructures import UploadFile
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 app = FastAPI(title="Display", redoc_url=None)
 frontend = Path(__file__).with_name("build")
@@ -46,17 +47,18 @@ if not KEY and __name__ == "__main__":
 if not KEY:
     raise RuntimeError("Set DISPLAY_KEY before starting Display")
 
-api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="Server DISPLAY_KEY")
+timer: asyncio.TimerHandle | None = None
 current = None
 changed = asyncio.Event()
 
 
-async def verify_api_key(api_key: str | None = Security(api_key_header)):
+async def verify_api_key(api_key: str | None = Security(api_key_header)) -> None:
     if not api_key or not secrets.compare_digest(api_key.encode(), KEY):
         raise HTTPException(401, "Invalid API key", headers={"WWW-Authenticate": "APIKey"})
 
 
-def is_local(request: Request):
+def is_local(request: Request) -> bool:
     return (
         request.client is not None
         and request.client.host in {"127.0.0.1", "::1"}
@@ -64,28 +66,46 @@ def is_local(request: Request):
     )
 
 
-async def require_local(request: Request):
+async def require_local(request: Request) -> None:
     if not is_local(request):
         raise HTTPException(403, "Open the display on localhost")
 
 
 @app.get("/", include_in_schema=False, dependencies=[Depends(require_local)])
-async def index():
+async def index() -> FileResponse:
     return FileResponse(frontend / "index.html", headers={
         "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"
     })
 
 
 @app.get("/events", include_in_schema=False, dependencies=[Depends(require_local)], response_class=EventSourceResponse)
-async def events():
+async def events() -> AsyncIterator[str | None]:
     while True:
         event = changed
         yield current
         await event.wait()
 
 
-class DisplayRequest(BaseModel):
-    content: str = Field(pattern=r"\S", description="HTML to display", examples=["<h1>Hello</h1>"])
+HTML = Annotated[str, Field(pattern=r"\S", description="Non-blank HTML rendered in a sandbox.")]
+Duration = Annotated[float, Field(gt=0, strict=True, allow_inf_nan=False, description="Seconds to show this item.")]
+
+
+class DisplayItem(BaseModel, extra="forbid"):
+    """One timed step in a sequence."""
+
+    content: HTML
+    duration: Duration
+
+
+class DisplayRequest(BaseModel, extra="forbid"):
+    """Replace the display with HTML, a sequence of timed items, or null to clear."""
+
+    content: HTML | Annotated[list[DisplayItem], Field(min_length=1)] | None = Field(
+        description="HTML, a nonempty sequence played once in order, or null to clear."
+    )
+    duration: Duration | None = Field(
+        default=None, description="Seconds before clearing a single HTML item. Omit to keep it on screen."
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -97,31 +117,71 @@ class DisplayRequest(BaseModel):
                 raise HTTPException(400, "Expected UTF-8 HTML")
         return data
 
+    @model_validator(mode="after")
+    def validate_duration(self) -> "DisplayRequest":
+        if self.duration is not None and not isinstance(self.content, str):
+            raise ValueError("Only single HTML posts accept a top-level duration")
+        return self
+
+
+class DisplayState(BaseModel):
+    content: str | None = Field(description="HTML currently on screen, or null when idle.")
+
+
+class Success(BaseModel):
+    ok: bool = Field(description="True when the server accepted the request.")
+
+
+@app.get("/display", dependencies=[Depends(verify_api_key)], operation_id="get_display")
+async def get_display(response: Response) -> DisplayState:
+    """Read the current HTML without interrupting playback."""
+    response.headers["Cache-Control"] = "no-store"
+    return DisplayState(content=current)
+
 
 @app.post(
     "/display",
+    operation_id="set_display",
     dependencies=[Depends(verify_api_key)],
     max_body_size=MAX_HTML_MB * 1_000_000,
-    description=f"Replace the screen with JSON or raw HTML ({MAX_HTML_MB} MB maximum).",
+    description=(
+        "Replace the screen and cancel any pending items. Send HTML, a timed sequence, or null to clear. "
+        "Durations are in seconds. Sequences play once and clear after the last item. "
+        f"Raw text/html stays on screen until replaced. Maximum request size: {MAX_HTML_MB} MB."
+    ),
     openapi_extra={"requestBody": {"content": {
         "text/html": {"schema": {"type": "string"}, "example": "<h1>Hello</h1>"}
     }}},
 )
-async def display(data: Annotated[DisplayRequest, Body()]):
-    global current, changed
-    current = data.content
-    changed.set()
-    changed = asyncio.Event()
-    return {"ok": True}
+async def set_display(data: Annotated[DisplayRequest, Body(openapi_examples={
+    "single": {"summary": "Show HTML", "value": {"content": "<h1>Hello</h1>"}},
+    "timed": {"summary": "Show for 10 seconds", "value": {"content": "<h1>Ready</h1>", "duration": 10}},
+    "sequence": {"summary": "Play a sequence", "value": {"content": [
+        {"content": "<h1>First</h1>", "duration": 5},
+        {"content": "<h1>Second</h1>", "duration": 5},
+    ]}},
+})]) -> Success:
+    items = iter(data.content if isinstance(data.content, list) else [data])
+    loop = asyncio.get_running_loop()
+
+    def advance() -> None:
+        global current, changed, timer
+        item = next(items, None)
+        current = item.content if item else None
+        changed.set()
+        changed = asyncio.Event()
+        timer = loop.call_later(item.duration, advance) if item and item.duration else None
+
+    if timer:
+        timer.cancel()
+    advance()
+    return Success(ok=True)
 
 
-@app.delete("/display", dependencies=[Depends(verify_api_key)])
-async def clear_display():
-    global current, changed
-    current = None
-    changed.set()
-    changed = asyncio.Event()
-    return {"ok": True}
+class FileInfo(BaseModel):
+    name: str = Field(description="Stored filename, including extension.")
+    size: int = Field(ge=0, description="File size in bytes.")
+    url: str = Field(description="Relative URL to use in displayed HTML.", examples=["/files/clip.mp4"])
 
 
 def file_path(name: str, *, existing: bool = True) -> Path:
@@ -133,77 +193,103 @@ def file_path(name: str, *, existing: bool = True) -> Path:
     return path
 
 
-def describe(path: Path):
-    return {"name": path.name, "size": path.stat().st_size, "url": f"/files/{quote(path.name)}"}
+def describe(path: Path) -> FileInfo:
+    return FileInfo(name=path.name, size=path.stat().st_size, url=f"/files/{quote(path.name)}")
 
 
-@app.get("/files", dependencies=[Depends(verify_api_key)])
-def list_files():
+@app.get("/files", dependencies=[Depends(verify_api_key)], operation_id="list_files")
+def list_files() -> list[FileInfo]:
+    """List stored media and the URLs available to the display."""
     return [describe(p) for p in sorted(files.iterdir())
             if filename.fullmatch(p.name) and not p.is_symlink() and p.is_file()]
 
 
-@app.get("/files/{name}")
-async def download_file(name: str, request: Request, api_key: str | None = Security(api_key_header)):
+Filename = Annotated[str, PathParam(description="Stored filename returned by POST /files.", examples=["clip.mp4"])]
+
+
+@app.get(
+    "/files/{name}", operation_id="download_file", response_class=FileResponse,
+    responses={200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}},
+)
+async def download_file(name: Filename, request: Request, api_key: str | None = Security(api_key_header)) -> FileResponse:
+    """Download media bytes. Only the local viewer can omit the API key."""
     if not is_local(request):
         await verify_api_key(api_key)
     return FileResponse(file_path(name), headers={"Cache-Control": "no-store"})
 
 
-# Multipart parsing is deferred until after authentication, so declare the form for Swagger.
-file_body = {"required": True, "content": {"multipart/form-data": {"schema": {
-    "type": "object", "required": ["file"],
-    "properties": {"file": {"type": "string", "format": "binary"}},
-}}}}
+class FileUpload(BaseModel):
+    file: UploadFile = Field(description=f"Media file up to {MAX_UPLOAD_MIB} MiB. Extensions: {extensions}.")
 
 
-@app.post("/files", status_code=201, dependencies=[Depends(verify_api_key)],
-          openapi_extra={"requestBody": file_body})
-@app.put("/files/{name}", dependencies=[Depends(verify_api_key)], openapi_extra={
-    "requestBody": file_body,
-    "parameters": [{"name": "name", "in": "path", "required": True, "schema": {"type": "string"}}],
-})
-async def upload(request: Request, content_length: Annotated[int | None, Header(include_in_schema=False)] = None):
+# Keep multipart parsing after API key validation.
+upload_schema = {"requestBody": {"required": True, "content": {
+    "multipart/form-data": {"schema": FileUpload.model_json_schema()}
+}}}
+
+
+async def uploaded_file(
+    request: Request, content_length: Annotated[int | None, Header(include_in_schema=False)] = None
+) -> AsyncIterator[UploadFile]:
     if content_length is None:
         raise HTTPException(411, "Content-Length required")
-    if content_length > MAX_UPLOAD + 65536:  # Allow multipart framing.
+    if content_length > MAX_UPLOAD + 65536:
         raise HTTPException(413, f"Maximum upload size is {MAX_UPLOAD_MIB} MiB")
-
-    # Parse multipart only after API key validation.
     async with request.form(max_files=1, max_fields=0) as form:
-        file = form.get("file")
-        if not isinstance(file, UploadFile):
+        try:
+            file = FileUpload.model_validate(form).file
+        except ValidationError:
             raise HTTPException(422, "Expected a file field")
         if file.size is None or file.size > MAX_UPLOAD:
             raise HTTPException(413, f"Maximum upload size is {MAX_UPLOAD_MIB} MiB")
-        replace = request.method == "PUT"
-        name = request.path_params.get("name", file.filename or "")
-        path = file_path(name, existing=replace)
-        extension = path.suffix.lower().lstrip(".").replace("jpeg", "jpg")
-        if filetype.guess_extension(await file.read(8192)) != extension:
-            raise HTTPException(415, "File contents do not match the extension")
+        yield file
 
-        await file.seek(0)
-        with tempfile.NamedTemporaryFile(dir=files, delete=False) as output:
-            temp = Path(output.name)
+
+def save_file(file: UploadFile, name: str, *, replace: bool) -> FileInfo:
+    path = file_path(name, existing=replace)
+    extension = path.suffix.lower().lstrip(".").replace("jpeg", "jpg")
+    if filetype.guess_extension(file.file.read(8192)) != extension:
+        raise HTTPException(415, "File contents do not match the extension")
+
+    file.file.seek(0)
+    with tempfile.TemporaryDirectory(dir=files) as folder:
+        temp = Path(folder) / name
+        with temp.open("wb") as output:
+            shutil.copyfileobj(file.file, output)
+        if replace:
+            temp.replace(file_path(name))
+        else:
             try:
-                await asyncio.to_thread(shutil.copyfileobj, file.file, output)
-                output.flush()
-                if replace:
-                    temp.replace(file_path(name))
-                else:
-                    os.link(temp, path)
+                os.link(temp, path)
             except FileExistsError:
                 raise HTTPException(409, "File exists. Use PUT to replace it")
-            finally:
-                temp.unlink(missing_ok=True)
-        return describe(path)
+    return describe(path)
 
 
-@app.delete("/files/{name}", dependencies=[Depends(verify_api_key)])
-def delete_file(name: str):
+@app.post("/files", status_code=201, operation_id="create_file",
+          dependencies=[Depends(verify_api_key)], openapi_extra=upload_schema)
+def create_file(file: Annotated[UploadFile, Depends(uploaded_file)]) -> FileInfo:
+    """Store a file without changing the screen. Duplicate names return 409."""
+    return save_file(file, file.filename or "", replace=False)
+
+
+@app.put("/files/{name}", operation_id="replace_file",
+         dependencies=[Depends(verify_api_key)], openapi_extra=upload_schema)
+def replace_file(name: Filename, file: Annotated[UploadFile, Depends(uploaded_file)]) -> FileInfo:
+    """Replace an existing file at the same URL without changing the screen."""
+    return save_file(file, name, replace=True)
+
+
+@app.delete("/files/{name}", dependencies=[Depends(verify_api_key)], operation_id="delete_file")
+def delete_file(name: Filename) -> Success:
+    """Delete a stored file. This does not clear the display."""
     file_path(name).unlink()
-    return {"ok": True}
+    return Success(ok=True)
+
+
+# FastAPI strips null values from OpenAPI examples during schema generation.
+examples = app.openapi()["paths"]["/display"]["post"]["requestBody"]["content"]["application/json"]["examples"]
+examples["clear"] = {"summary": "Clear the screen", "value": {"content": None}}
 
 
 if __name__ == "__main__":

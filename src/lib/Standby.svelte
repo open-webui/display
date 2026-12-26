@@ -46,6 +46,7 @@
     <time class="block pr-[.025em] text-[min(23vw,24vh,max(110px,13vw))] leading-none font-[550]">{now?.toTimeString().slice(0, 5) ?? ''}</time>
     <div id="date" class="mt-[.55em] text-[clamp(17px,2.15vw,4vh)] leading-tight text-neutral-500 dark:text-neutral-400">{now ? date.format(now) : ''}</div>
   </main>
-  <footer data-live={status === 'Connected' ? '' : undefined} aria-live="polite"
-    class="flex items-center justify-center gap-2 text-[13px] text-neutral-500 before:size-2 before:rounded-full before:bg-amber-500 data-live:before:bg-green-500 dark:text-neutral-400">{status}</footer>
+  <footer class="m-auto text-sm text-neutral-500 dark:text-neutral-400" aria-live="polite">
+    {status === 'Reconnecting' ? 'Reconnecting…' : ''}
+  </footer>
 </div>

@@ -13,7 +13,18 @@ curl "$DISPLAY_URL/display" -H "X-API-Key: $DISPLAY_KEY" \
   --json '{"content":"<h1 style=\"font:8vw system-ui\">Hello, room.</h1>"}'
 ```
 
-`POST /display` replaces the screen with JSON or raw HTML. `DELETE /display` clears it. Upload assets to `/files` and reference them by URL. [API docs](http://localhost:8000/docs)
+Each `POST /display` replaces the screen and cancels pending items. Send raw HTML or JSON.
+
+| Action | JSON |
+| --- | --- |
+| Show until replaced | `{"content":"Hello"}` |
+| Show for 10 seconds | `{"content":"Ready","duration":10}` |
+| Play in order | `{"content":[{"content":"First","duration":5},{"content":"Second","duration":3}]}` |
+| Clear | `{"content":null}` |
+
+Durations are in seconds. Sequences play once, then clear. `GET /display` returns `{"content":"…"}` with the current HTML or `{"content":null}` when idle.
+
+Upload assets to `/files` and reference them by URL. [API docs](http://localhost:8000/docs)
 
 ## Run
 
