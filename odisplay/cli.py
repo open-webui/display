@@ -53,7 +53,7 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
         except ModuleNotFoundError as exc:
             if exc.name != "fastmcp":
                 raise
-            raise click.ClickException("Install odisplay[mcp] or run uvx --from 'odisplay[mcp]' odisplay mcp") from exc
+            raise click.ClickException("Install odisplay[mcp] or run uvx --from 'odisplay[mcp]@latest' odisplay mcp") from exc
 
     # A remote stdio target must never receive a local key implicitly.
     url = os.getenv("DISPLAY_URL")

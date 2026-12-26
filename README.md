@@ -29,13 +29,13 @@ Upload assets to `/files` and reference them by URL. [API docs](http://localhost
 ## Run
 
 ```sh
-uvx odisplay
+uvx odisplay@latest
 ```
 
 Open [localhost:8000](http://localhost:8000) fullscreen. Give agents the trusted LAN or VPN URL and the key in `display.key`.
 
 ```sh
-uvx odisplay run --host 0.0.0.0 --port 8000 --api-key "$DISPLAY_KEY"
+uvx odisplay@latest run --host 0.0.0.0 --port 8000 --api-key "$DISPLAY_KEY"
 ```
 
 Set a key with `--api-key`, `DISPLAY_KEY` or `DISPLAY_KEY_FILE`. An empty `--api-key ""` uses the TOML key or `display.key`, creating one if needed.
@@ -49,10 +49,10 @@ From source, run `npm ci && npm run build` once (Node 22.12+), then `uv run odis
 Serve the viewer, REST API and MCP together.
 
 ```sh
-uvx --from 'odisplay[mcp]' odisplay mcp --transport streamable-http
+uvx --from 'odisplay[mcp]@latest' odisplay mcp --transport streamable-http
 ```
 
-Connect to `$DISPLAY_URL/mcp` with `Authorization: Bearer $DISPLAY_KEY`. For stdio, set `DISPLAY_URL` and `DISPLAY_KEY` in the client and run `uvx --from 'odisplay[mcp]' odisplay mcp`.
+Connect to `$DISPLAY_URL/mcp` with `Authorization: Bearer $DISPLAY_KEY`. For stdio, set `DISPLAY_URL` and `DISPLAY_KEY` in the client and run `uvx --from 'odisplay[mcp]@latest' odisplay mcp`.
 
 MCP transfers media as base64 up to 2 MiB by default. Use `/files` for larger uploads.
 
