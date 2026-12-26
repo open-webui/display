@@ -22,7 +22,7 @@ Each `POST /display` replaces the screen and cancels pending items. Send raw HTM
 | Play in order | `{"content":[{"content":"First","duration":5},{"content":"Second","duration":3}]}` |
 | Clear | `{"content":null}` |
 
-Durations are in seconds. Sequences play once, then clear. `GET /display` returns `{"content":"…"}` with the current HTML or `{"content":null}` when idle.
+Durations are in seconds. Sequences play once, then clear. Add `"loop":true` alongside `content` to repeat until replaced or cleared. `GET /display` returns `{"content":"…"}` with the current HTML or `{"content":null}` when idle.
 
 Upload assets to `/files` and reference them by URL. [API docs](http://localhost:8000/docs)
 

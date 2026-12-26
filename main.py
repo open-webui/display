@@ -5,6 +5,7 @@ import secrets
 import shutil
 import tempfile
 from collections.abc import AsyncIterator
+from itertools import cycle
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
@@ -101,10 +102,13 @@ class DisplayRequest(BaseModel, extra="forbid"):
     """Replace the display with HTML, a sequence of timed items, or null to clear."""
 
     content: HTML | Annotated[list[DisplayItem], Field(min_length=1)] | None = Field(
-        description="HTML, a nonempty sequence played once in order, or null to clear."
+        description="HTML, a nonempty sequence played in order, or null to clear."
     )
     duration: Duration | None = Field(
         default=None, description="Seconds before clearing a single HTML item. Omit to keep it on screen."
+    )
+    loop: bool = Field(
+        default=False, strict=True, description="Repeat a sequence until replaced or cleared."
     )
 
     @model_validator(mode="before")
@@ -118,9 +122,11 @@ class DisplayRequest(BaseModel, extra="forbid"):
         return data
 
     @model_validator(mode="after")
-    def validate_duration(self) -> "DisplayRequest":
+    def validate_playback(self) -> "DisplayRequest":
         if self.duration is not None and not isinstance(self.content, str):
             raise ValueError("Only single HTML posts accept a top-level duration")
+        if self.loop and not isinstance(self.content, list):
+            raise ValueError("Only sequences can loop")
         return self
 
 
@@ -146,7 +152,7 @@ async def get_display(response: Response) -> DisplayState:
     max_body_size=MAX_HTML_MB * 1_000_000,
     description=(
         "Replace the screen and cancel any pending items. Send HTML, a timed sequence, or null to clear. "
-        "Durations are in seconds. Sequences play once and clear after the last item. "
+        "Durations are in seconds. Sequences play once and clear unless loop is true. "
         f"Raw text/html stays on screen until replaced. Maximum request size: {MAX_HTML_MB} MB."
     ),
     openapi_extra={"requestBody": {"content": {
@@ -160,8 +166,13 @@ async def set_display(data: Annotated[DisplayRequest, Body(openapi_examples={
         {"content": "<h1>First</h1>", "duration": 5},
         {"content": "<h1>Second</h1>", "duration": 5},
     ]}},
+    "loop": {"summary": "Loop until replaced", "value": {"loop": True, "content": [
+        {"content": "<h1>First</h1>", "duration": 5},
+        {"content": "<h1>Second</h1>", "duration": 5},
+    ]}},
 })]) -> Success:
-    items = iter(data.content if isinstance(data.content, list) else [data])
+    sequence = data.content if isinstance(data.content, list) else [data]
+    items = cycle(sequence) if data.loop else iter(sequence)
     loop = asyncio.get_running_loop()
 
     def advance() -> None:
