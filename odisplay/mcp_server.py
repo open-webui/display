@@ -21,7 +21,7 @@ def stdio(url: str, key: str) -> None:
 
 
 def http_app() -> Starlette:
-    from .main import KEY, MAX_HTML_MB, MAX_UPLOAD_MIB, FileInfo, app, extensions, file_path, save_file
+    from .main import KEY, MAX_HTML_MB, MAX_UPLOAD_MIB, FileInfo, app, extensions, file_path, lifespan, save_file
 
     class ApiKeyVerifier(TokenVerifier):
         async def verify_token(self, token: str) -> AccessToken | None:
@@ -32,6 +32,7 @@ def http_app() -> Starlette:
     # MCP arguments are JSON. Adapt multipart uploads and binary responses below.
     mcp = FastMCP.from_fastapi(
         app=app,
+        lifespan=lifespan,
         auth=ApiKeyVerifier(),
         httpx_client_kwargs={"headers": {"X-API-Key": KEY.decode()}},
         forward_client_headers=False,

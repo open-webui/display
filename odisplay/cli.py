@@ -9,6 +9,7 @@ import uvicorn
 
 
 def server_options(command):
+    command = click.option("--no-persist", is_flag=True, help="Keep the screen and history in memory only.")(command)
     command = click.option("--isolated", is_flag=True, help="Ignore system and user configuration.")(command)
     command = click.option("--cwd", type=click.Path(exists=True, file_okay=False, path_type=Path),
                            help="Working directory for display.key and data/.")(command)
@@ -47,7 +48,7 @@ def mcp(transport: str, **options) -> None:
 
 
 def start(host: str | None, port: int | None, api_key: str | None, config: Path | None,
-          cwd: Path | None, isolated: bool, transport: str | None = None) -> None:
+          cwd: Path | None, isolated: bool, no_persist: bool, transport: str | None = None) -> None:
     if transport:
         try:
             from . import mcp_server
@@ -109,6 +110,8 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
     if not isinstance(host, str) or not host or type(port) is not int or not 0 <= port <= 65535:
         raise click.UsageError("Expected a host string and a port between 0 and 65535.")
 
+    if no_persist:
+        os.environ["DISPLAY_PERSIST"] = "0"
     os.environ["DISPLAY_KEY"] = api_key
     from .main import DisplayServer, app
 

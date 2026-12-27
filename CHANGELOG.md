@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.6] - 2026-12-26
+
+### Added
+
+- Display remembers the last screen across restarts. Timers count downtime. Use `--no-persist` or `DISPLAY_PERSIST=0` for a temporary session.
+- Browse recent screens with `GET /display/history`. Read a revision with `GET /display/history/{id}`, edit it and post it back to `/display`.
+- Delete one revision with `DELETE /display/history/{id}` or clear all history with `DELETE /display/history`. Both leave the live screen and uploaded files intact.
+
+### Removed
+
+- Server-side sequences and `loop`. Send one HTML document with optional `duration` and handle slideshows in the page.
+
 ## [0.1.5] - 2026-12-26
 
 ### Added

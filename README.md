@@ -13,16 +13,17 @@ curl "$DISPLAY_URL/display" -H "X-API-Key: $DISPLAY_KEY" \
   --json '{"content":"<h1 style=\"font:8vw system-ui\">Hello, room.</h1>"}'
 ```
 
-Each `POST /display` replaces the screen and cancels pending items. Send raw HTML or JSON.
+Each `POST /display` replaces the screen. Send raw HTML or JSON.
 
 | Action | JSON |
 | --- | --- |
 | Show until replaced | `{"content":"Hello"}` |
 | Show for 10 seconds | `{"content":"Ready","duration":10}` |
-| Play in order | `{"content":[{"content":"First","duration":5},{"content":"Second","duration":3}]}` |
 | Clear | `{"content":null}` |
 
-Durations are in seconds. Sequences play once, then clear. Add `"loop":true` alongside `content` to repeat until replaced or cleared. `GET /display` returns `{"content":"…"}` with the current HTML or `{"content":null}` when idle.
+Read the current HTML with `GET /display`. For an earlier version, list `GET /display/history` and fetch `GET /display/history/{id}`. Edit the HTML and post it back to `/display` to save a new version.
+
+Delete one version with `DELETE /display/history/{id}` or all versions with `DELETE /display/history`. Deleted screens stay visible if live but won’t return on restart.
 
 Upload assets to `/files` and reference them by URL. [API docs](http://localhost:8000/docs)
 
@@ -43,6 +44,8 @@ uvx odisplay@latest run --host 0.0.0.0 --port 8000 --api-key "$DISPLAY_KEY"
 ```
 
 Set a key with `--api-key`, `DISPLAY_KEY` or `DISPLAY_KEY_FILE`. An empty `--api-key ""` uses the TOML key or `display.key`, creating one if needed.
+
+Display keeps the last 50 screens as JSON files in `$DISPLAY_DATA/history/` and restores the current screen on restart. Timers count downtime. Clearing keeps history. Use `--no-persist` or `DISPLAY_PERSIST=0` for an in-memory session.
 
 Both `run` and `mcp` accept `--cwd` and `--config`. TOML supports `host`, `port` and `api_key`.
 
@@ -76,6 +79,8 @@ For MCP, replace `:latest` with `:mcp`. It also serves the viewer and REST API.
 
 ```sh
 DISPLAY_DATA=data/
+DISPLAY_PERSIST=1
+DISPLAY_HISTORY_LIMIT=50
 MAX_HTML_MB=2
 MAX_UPLOAD_MIB=500
 MAX_MCP_FILE_MIB=2

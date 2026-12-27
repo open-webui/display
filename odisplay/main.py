@@ -1,11 +1,14 @@
 import asyncio
+import logging
 import os
 import re
 import secrets
 import shutil
 import tempfile
+import time
 from collections.abc import AsyncIterator
-from itertools import cycle
+from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote, unquote
@@ -20,11 +23,50 @@ from fastapi.sse import EventSourceResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
-app = FastAPI(title="Display", redoc_url=None)
+
+@asynccontextmanager
+async def lifespan(_app: object) -> AsyncIterator[None]:
+    if persist:
+        if history_dir.is_symlink():
+            raise RuntimeError("History directory cannot be a symlink")
+        history_dir.mkdir(mode=0o700, exist_ok=True)
+        for path in history_dir.glob("*.json"):
+            if not re.fullmatch(r"[1-9][0-9]*", path.stem) or path.is_symlink() or not path.is_file():
+                continue
+            try:
+                data = DisplayRequest.model_validate_json(path.read_bytes())
+                revision = int(path.stem)
+                history[revision] = HistoryEntry(id=revision, created_at=path.stat().st_mtime,
+                                                 preview=(data.content or "")[:120])
+            except (OSError, ValueError):
+                logging.warning("Skipping unreadable screen %s", path)
+        if active_file.is_file() and not active_file.is_symlink():
+            try:
+                revision = int(active_file.read_text())
+                data = read_revision(revision)
+                posted = history[revision].created_at.timestamp()
+                show(data.content, posted + data.duration if data.duration else None)
+            except (OSError, ValueError, HTTPException):
+                logging.warning("Could not restore the saved screen")
+    try:
+        yield
+    finally:
+        if timer:
+            timer.cancel()
+
+
+app = FastAPI(title="Display", redoc_url=None, lifespan=lifespan)
 frontend = Path(__file__).with_name("build")
 app.mount("/_app", StaticFiles(directory=frontend / "_app", check_dir=False))
 files = Path(os.getenv("DISPLAY_DATA", "data"))
 files.mkdir(exist_ok=True, parents=True)
+persist = os.getenv("DISPLAY_PERSIST", "1").lower() not in {"0", "false", "off", "no"}
+history_dir = files / "history"
+active_file = history_dir / "current"
+
+DISPLAY_HISTORY_LIMIT = int(os.getenv("DISPLAY_HISTORY_LIMIT", "50"))
+if DISPLAY_HISTORY_LIMIT < 1:
+    raise RuntimeError("DISPLAY_HISTORY_LIMIT must be positive")
 MAX_HTML_MB = int(os.getenv("MAX_HTML_MB", "2"))
 MAX_UPLOAD_MIB = int(os.getenv("MAX_UPLOAD_MIB", "500"))
 MAX_UPLOAD = MAX_UPLOAD_MIB * 1024 * 1024
@@ -89,27 +131,15 @@ async def events() -> AsyncIterator[str | None]:
 
 
 HTML = Annotated[str, Field(pattern=r"\S", description="Non-blank HTML rendered in a sandbox.")]
-Duration = Annotated[float, Field(gt=0, strict=True, allow_inf_nan=False, description="Seconds to show this item.")]
-
-
-class DisplayItem(BaseModel, extra="forbid"):
-    """One timed step in a sequence."""
-
-    content: HTML
-    duration: Duration
 
 
 class DisplayRequest(BaseModel, extra="forbid"):
-    """Replace the display with HTML, a sequence of timed items, or null to clear."""
+    """Show HTML until replaced or expired, or clear the screen."""
 
-    content: HTML | Annotated[list[DisplayItem], Field(min_length=1)] | None = Field(
-        description="HTML, a nonempty sequence played in order, or null to clear."
-    )
-    duration: Duration | None = Field(
-        default=None, description="Seconds before clearing a single HTML item. Omit to keep it on screen."
-    )
-    loop: bool = Field(
-        default=False, strict=True, description="Repeat a sequence until replaced or cleared."
+    content: HTML | None = Field(description="HTML to display, or null to clear the screen.")
+    duration: float | None = Field(
+        default=None, gt=0, strict=True, allow_inf_nan=False,
+        description="Seconds before clearing the screen. Omit to keep the HTML on screen."
     )
 
     @model_validator(mode="before")
@@ -123,12 +153,35 @@ class DisplayRequest(BaseModel, extra="forbid"):
         return data
 
     @model_validator(mode="after")
-    def validate_playback(self) -> "DisplayRequest":
-        if self.duration is not None and not isinstance(self.content, str):
-            raise ValueError("Only single HTML posts accept a top-level duration")
-        if self.loop and not isinstance(self.content, list):
-            raise ValueError("Only sequences can loop")
+    def validate_duration(self) -> "DisplayRequest":
+        if self.content is None and self.duration is not None:
+            raise ValueError("Omit duration when clearing the screen")
         return self
+
+
+class HistoryEntry(BaseModel):
+    id: int = Field(description="Revision ID for retrieving the full HTML.")
+    created_at: datetime = Field(description="When the screen was posted, in UTC.")
+    preview: str = Field(description="First 120 characters of the HTML.")
+
+
+RevisionId = Annotated[int, PathParam(gt=0, description="Revision ID returned by list_display_history.")]
+history: dict[int, HistoryEntry] = {}
+session: dict[int, DisplayRequest] = {}
+
+
+def read_revision(revision: int) -> DisplayRequest:
+    if revision not in history:
+        raise HTTPException(404, "Revision not found")
+    if not persist:
+        return session[revision]
+    path = history_dir / f"{revision}.json"
+    if path.is_symlink() or not path.is_file():
+        raise HTTPException(404, "Revision not found")
+    try:
+        return DisplayRequest.model_validate_json(path.read_bytes())
+    except (OSError, ValidationError):
+        raise HTTPException(500, "Could not read revision")
 
 
 class DisplayState(BaseModel):
@@ -141,9 +194,55 @@ class Success(BaseModel):
 
 @app.get("/display", dependencies=[Depends(verify_api_key)], operation_id="get_display")
 async def get_display(response: Response) -> DisplayState:
-    """Read the current HTML without interrupting playback."""
+    """Read the HTML currently on screen, or null when idle."""
     response.headers["Cache-Control"] = "no-store"
     return DisplayState(content=current)
+
+
+@app.get("/display/history", dependencies=[Depends(verify_api_key)], operation_id="list_display_history")
+async def list_display_history(response: Response) -> list[HistoryEntry]:
+    """List recent screens newest first. Use a revision ID to read the full HTML."""
+    response.headers["Cache-Control"] = "no-store"
+    return [history[key] for key in sorted(history, reverse=True)]
+
+
+@app.get("/display/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="get_display_revision")
+async def get_display_revision(id: RevisionId, response: Response) -> DisplayRequest:
+    """Read a previous screen and its original duration. Edit and submit it to set_display to create a new revision."""
+    response.headers["Cache-Control"] = "no-store"
+    return read_revision(id)
+
+
+def remove_revision(revision: int) -> None:
+    if persist:
+        (history_dir / f"{revision}.json").unlink(missing_ok=True)
+    else:
+        del session[revision]
+    del history[revision]
+
+
+@app.delete("/display/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="delete_display_revision")
+async def delete_display_revision(id: RevisionId) -> Success:
+    """Permanently delete one revision. If it is live, it stays visible but will not return on restart."""
+    if id not in history:
+        raise HTTPException(404, "Revision not found")
+    if persist and active_file.is_file() and not active_file.is_symlink() and active_file.read_text() == str(id):
+        active_file.unlink()
+    remove_revision(id)
+    return Success(ok=True)
+
+
+@app.delete("/display/history", dependencies=[Depends(verify_api_key)], operation_id="clear_display_history")
+async def clear_display_history() -> Success:
+    """Permanently delete all revisions. Keep the live screen and uploads. The next startup will be idle."""
+    if persist:
+        active_file.unlink(missing_ok=True)
+        for path in history_dir.glob("*.json"):
+            if re.fullmatch(r"[1-9][0-9]*", path.stem) and path.is_file() and not path.is_symlink():
+                path.unlink()
+    history.clear()
+    session.clear()
+    return Success(ok=True)
 
 
 @app.post(
@@ -152,8 +251,8 @@ async def get_display(response: Response) -> DisplayState:
     dependencies=[Depends(verify_api_key)],
     max_body_size=MAX_HTML_MB * 1_000_000,
     description=(
-        "Replace the screen and cancel any pending items. Send HTML, a timed sequence, or null to clear. "
-        "Durations are in seconds. Sequences play once and clear unless loop is true. "
+        "Replace the screen with HTML. Set duration in seconds to clear it automatically. "
+        "Send null as content to clear immediately. "
         f"Raw text/html stays on screen until replaced. Maximum request size: {MAX_HTML_MB} MB."
     ),
     openapi_extra={"requestBody": {"content": {
@@ -163,32 +262,46 @@ async def get_display(response: Response) -> DisplayState:
 async def set_display(data: Annotated[DisplayRequest, Body(openapi_examples={
     "single": {"summary": "Show HTML", "value": {"content": "<h1>Hello</h1>"}},
     "timed": {"summary": "Show for 10 seconds", "value": {"content": "<h1>Ready</h1>", "duration": 10}},
-    "sequence": {"summary": "Play a sequence", "value": {"content": [
-        {"content": "<h1>First</h1>", "duration": 5},
-        {"content": "<h1>Second</h1>", "duration": 5},
-    ]}},
-    "loop": {"summary": "Loop until replaced", "value": {"loop": True, "content": [
-        {"content": "<h1>First</h1>", "duration": 5},
-        {"content": "<h1>Second</h1>", "duration": 5},
-    ]}},
 })]) -> Success:
-    sequence = data.content if isinstance(data.content, list) else [data]
-    items = cycle(sequence) if data.loop else iter(sequence)
-    loop = asyncio.get_running_loop()
+    now = time.time()
+    if data.content is not None:
+        # Avoid reusing a deleted ID when an agent holds an older history list.
+        revision = max(time.time_ns() // 1000, max(history, default=0) + 1)
+        if persist:
+            with tempfile.TemporaryDirectory(dir=history_dir) as folder:
+                temp = Path(folder) / "revision"
+                temp.touch(mode=0o600)
+                temp.write_text(data.model_dump_json(exclude_none=True), encoding="utf-8")
+                temp.replace(history_dir / f"{revision}.json")
+                temp.write_text(str(revision))
+                temp.replace(active_file)
+        else:
+            session[revision] = data
+        history[revision] = HistoryEntry(id=revision, created_at=now, preview=data.content[:120])
+        while len(history) > DISPLAY_HISTORY_LIMIT:
+            remove_revision(min(history))
+    show(data.content, now + data.duration if data.duration else None)
+    return Success(ok=True)
 
-    def advance() -> None:
-        global current, displayed_files, changed, timer
-        item = next(items, None)
-        current = item.content if item else None
-        displayed_files = {unquote(path) for path in re.findall(r"""/files/([^/?"'`#<>()\r\n]+)""", current or "")}
-        changed.set()
-        changed = asyncio.Event()
-        timer = loop.call_later(item.duration, advance) if item and item.duration else None
 
+def show(content: str | None, expires_at: float | None = None) -> None:
+    global current, displayed_files, changed, timer
     if timer:
         timer.cancel()
-    advance()
-    return Success(ok=True)
+        timer = None
+    if expires_at is not None:
+        remaining = expires_at - time.time()
+        if remaining > 0:
+            timer = asyncio.get_running_loop().call_later(remaining, show, None)
+        else:
+            content = None
+
+    current = content
+    displayed_files = {unquote(path) for path in re.findall(r"""/files/([^/?"'`#<>()\r\n]+)""", current or "")}
+    changed.set()
+    changed = asyncio.Event()
+    if persist and content is None:
+        active_file.unlink(missing_ok=True)
 
 
 class FileInfo(BaseModel):
