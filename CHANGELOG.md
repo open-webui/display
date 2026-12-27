@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.7] - 2026-12-26
+
+### Added
+
+- Displayed HTML can fetch public HTTPS feeds through `/proxy` when CORS blocks direct requests. Agents get a usage example in `set_display`.
+
 ## [0.1.6] - 2026-12-26
 
 ### Added

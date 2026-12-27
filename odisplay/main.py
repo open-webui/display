@@ -1,19 +1,23 @@
 import asyncio
+import json
 import logging
 import os
 import re
 import secrets
 import shutil
+import socket
 import tempfile
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
 import filetype
+import urllib3
 import uvicorn
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Response, Security, UploadFile
 from fastapi import Path as PathParam
@@ -73,6 +77,19 @@ MAX_UPLOAD = MAX_UPLOAD_MIB * 1024 * 1024
 if MAX_HTML_MB < 1 or MAX_UPLOAD_MIB < 1:
     raise RuntimeError("MAX_HTML_MB and MAX_UPLOAD_MIB must be positive integers")
 
+proxy_hosts = {h.strip().lower() for h in os.getenv("DISPLAY_PROXY_ALLOWED_HOSTS", "*").split(",") if h.strip()}
+if proxy_hosts != {"*"} and not all(re.fullmatch(r"[a-z0-9.-]+", host) for host in proxy_hosts):
+    raise RuntimeError("DISPLAY_PROXY_ALLOWED_HOSTS must contain exact hostnames separated by commas")
+proxy_headers = json.loads(os.getenv("DISPLAY_PROXY_HEADERS", "{}"))
+if not isinstance(proxy_headers, dict) or not all(
+    re.fullmatch(r"[a-z0-9.-]+", host) and isinstance(headers, dict) and all(isinstance(v, str) for v in headers.values())
+    for host, headers in proxy_headers.items()
+):
+    raise RuntimeError("DISPLAY_PROXY_HEADERS must map exact hostnames to request headers")
+MAX_PROXY_BYTES = int(os.getenv("MAX_PROXY_MB", "2")) * 1_000_000
+if MAX_PROXY_BYTES < 1:
+    raise RuntimeError("MAX_PROXY_MB must be positive")
+
 extensions = os.getenv("ALLOWED_EXTENSIONS", "mp4,png,jpg,jpeg,gif,webp")
 allowed = {ext.strip().lower().lstrip(".") for ext in extensions.split(",")}
 if not all(re.fullmatch(r"[a-z0-9]+", ext) for ext in allowed):
@@ -128,6 +145,44 @@ async def events() -> AsyncIterator[str | None]:
         event = changed
         yield current
         await event.wait()
+
+
+@app.get("/proxy", include_in_schema=False)
+def proxy(url: str) -> Response:
+    headers = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    try:
+        target = urlsplit(url)
+        host = target.hostname
+        if target.scheme != "https" or not host or target.username is not None or target.port not in (None, 443):
+            raise HTTPException(403, "Expected a public HTTPS URL on port 443", headers=headers)
+        if "*" not in proxy_hosts and host not in proxy_hosts:
+            raise HTTPException(403, "Host not allowed", headers=headers)
+
+        # Connect to the checked IP, keeping the original hostname for TLS and Host.
+        addresses = [ip_address(a[4][0]) for a in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)]
+        if not addresses or any(not ip.is_global or ip.is_multicast or ip.is_reserved for ip in addresses):
+            raise HTTPException(403, "Public addresses only", headers=headers)
+
+        path = (target.path or "/") + ("?" + target.query if target.query else "")
+        with urllib3.HTTPSConnectionPool(str(addresses[0]), server_hostname=host, timeout=5) as pool:
+            with pool.request(
+                "GET", path, headers={"Host": target.netloc, **proxy_headers.get(host, {})},
+                redirect=False, retries=False, preload_content=False,
+            ) as upstream:
+                if 300 <= upstream.status < 400:
+                    raise HTTPException(502, "Upstream redirects are disabled", headers=headers)
+                body = upstream.read(MAX_PROXY_BYTES + 1)
+                if len(body) > MAX_PROXY_BYTES:
+                    raise HTTPException(502, "Upstream response too large", headers=headers)
+                content_type = upstream.headers.get("Content-Type", "").partition(";")[0].lower()
+                media = "application/json" if content_type == "application/json" else "text/plain"
+                return Response(body, status_code=upstream.status, media_type=media, headers=headers)
+    except (TimeoutError, urllib3.exceptions.TimeoutError):
+        raise HTTPException(504, "Upstream timed out", headers=headers)
+    except (OSError, urllib3.exceptions.HTTPError):
+        raise HTTPException(502, "Upstream request failed", headers=headers)
+    except ValueError:
+        raise HTTPException(400, "Invalid URL", headers=headers)
 
 
 HTML = Annotated[str, Field(pattern=r"\S", description="Non-blank HTML rendered in a sandbox.")]
@@ -245,6 +300,16 @@ async def clear_display_history() -> Success:
     return Success(ok=True)
 
 
+proxy_hint = "The live data proxy is disabled."
+if proxy_hosts:
+    proxy_hint = (
+        "If CORS blocks a public HTTPS feed, use fetch('/proxy?url=' + encodeURIComponent(url)) "
+        "in the HTML. Keep credentials out of the page."
+    )
+    if "*" not in proxy_hosts:
+        proxy_hint += f" Allowed hosts: {', '.join(sorted(proxy_hosts))}."
+
+
 @app.post(
     "/display",
     operation_id="set_display",
@@ -253,7 +318,7 @@ async def clear_display_history() -> Success:
     description=(
         "Replace the screen with HTML. Set duration in seconds to clear it automatically. "
         "Send null as content to clear immediately. "
-        f"Raw text/html stays on screen until replaced. Maximum request size: {MAX_HTML_MB} MB."
+        f"Raw text/html stays on screen until replaced. Maximum request size: {MAX_HTML_MB} MB. {proxy_hint}"
     ),
     openapi_extra={"requestBody": {"content": {
         "text/html": {"schema": {"type": "string"}, "example": "<h1>Hello</h1>"}

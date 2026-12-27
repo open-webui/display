@@ -51,6 +51,23 @@ Both `run` and `mcp` accept `--cwd` and `--config`. TOML supports `host`, `port`
 
 From source, run `npm ci && npm run build` once (Node 22.12+), then `uv run odisplay`.
 
+### Live data
+
+If CORS blocks a feed, fetch it through Display from your HTML.
+
+```js
+const url = 'https://api.example.com/arrivals';
+const data = await fetch('/proxy?url=' + encodeURIComponent(url)).then(r => r.json());
+```
+
+All public HTTPS hosts are enabled by default. Set `DISPLAY_PROXY_ALLOWED_HOSTS` to a comma-separated list to restrict access, or an empty string to disable it.
+
+Optional server-side headers apply to every path on the specified host. Anyone who can reach Display can read those responses.
+
+```sh
+export DISPLAY_PROXY_HEADERS='{"api.example.com":{"api_key":"YOUR_KEY"}}'
+```
+
 ### MCP
 
 Serve the viewer, REST API and MCP together.
@@ -81,7 +98,9 @@ For MCP, replace `:latest` with `:mcp`. It also serves the viewer and REST API.
 DISPLAY_DATA=data/
 DISPLAY_PERSIST=1
 DISPLAY_HISTORY_LIMIT=50
+DISPLAY_PROXY_ALLOWED_HOSTS='*'
 MAX_HTML_MB=2
+MAX_PROXY_MB=2
 MAX_UPLOAD_MIB=500
 MAX_MCP_FILE_MIB=2
 ALLOWED_EXTENSIONS=mp4,png,jpg,jpeg,gif,webp

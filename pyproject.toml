@@ -1,6 +1,6 @@
 [project]
 name = "odisplay"
-version = "0.1.6"
+version = "0.1.7"
 description = "Turn any screen into a visual interface for your agents."
 readme = "README.md"
 authors = [{ name = "Open WebUI, Inc." }]
@@ -13,6 +13,7 @@ dependencies = [
     "pydantic>=2,<3",
     "python-multipart>=0.0.20,<1",
     "starlette>=0.49.1",
+    "urllib3>=2.6,<3",
     "uvicorn>=0.30,<1",
 ]
 
