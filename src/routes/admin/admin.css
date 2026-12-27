@@ -1,0 +1,36 @@
+@theme {
+  --color-base-50: oklch(0.98 0 0);
+  --color-base-100: oklch(0.94 0 0);
+  --color-base-200: oklch(0.92 0 0);
+  --color-base-300: oklch(0.85 0 0);
+  --color-base-400: oklch(0.77 0 0);
+  --color-base-500: oklch(0.69 0 0);
+  --color-base-600: oklch(0.51 0 0);
+  --color-base-700: oklch(0.42 0 0);
+  --color-base-800: oklch(0.32 0 0);
+  --color-base-850: oklch(0.27 0 0);
+  --color-base-900: oklch(0.18 0 0);
+  --color-base-950: oklch(0.14 0 0);
+}
+
+@layer components {
+  .admin button { @apply cursor-pointer disabled:cursor-default disabled:opacity-40; }
+  .admin .icon {
+    @apply grid size-6 shrink-0 place-items-center rounded-lg text-base-600 transition hover:bg-base-100 hover:text-base-900 dark:text-base-400 dark:hover:bg-base-850 dark:hover:text-white;
+  }
+  .admin .option {
+    @apply flex h-[27px] w-full items-center gap-2 rounded-xl px-2 hover:bg-base-50/60 focus-visible:bg-base-50/60 dark:hover:bg-base-800/60 dark:focus-visible:bg-base-800/60;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .admin .group:not(:hover):not(:focus-within) .more { position: absolute; opacity: 0; pointer-events: none; }
+  }
+  .admin .tip { position: relative; }
+  .admin .tip::after {
+    content: attr(aria-label);
+    @apply pointer-events-none invisible absolute bottom-full left-1/2 z-50 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-lg bg-base-900 px-2 py-1 text-[11px] leading-4 text-white dark:bg-base-800;
+  }
+  .admin .tip.end::after { @apply right-0 left-auto translate-x-0; }
+  .admin .tip.start::after { @apply left-0 translate-x-0; }
+  .admin .tip.below::after { @apply top-full bottom-auto mt-1.5 mb-0; }
+  .admin .tip:is(:focus-visible, :hover)::after { visibility: visible; transition: visibility 0s .35s; }
+}

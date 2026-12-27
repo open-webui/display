@@ -1,0 +1,32 @@
+<!doctype html>
+<style>
+  :root[data-display-idle], :root[data-display-idle] * { cursor: none !important }
+</style>
+<script data-initial="__DATA__">
+  window.display = {
+    data: JSON.parse(decodeURIComponent(document.currentScript.dataset.initial)),
+    get ondata() { return this.callback },
+    set ondata(callback) {
+      this.callback = callback;
+      if (this.data !== null) callback?.(this.data);
+    }
+  };
+
+  // Pointer events don't bubble out of the sandbox.
+  addEventListener('message', event => {
+    if (event.source !== parent) return;
+    if (event.data?.displayData !== undefined) {
+      window.display.data = event.data.displayData;
+      window.display.ondata?.(window.display.data);
+    }
+    if (typeof event.data?.displayIdle === 'boolean') {
+      document.documentElement.toggleAttribute('data-display-idle', event.data.displayIdle);
+    }
+  });
+  for (const type of ['pointermove', 'pointerdown']) {
+    addEventListener(type, ({ screenX, screenY }) => {
+      parent.postMessage({ displayPointer: { type, screenX, screenY } }, '*');
+    }, true);
+  }
+  addEventListener('DOMContentLoaded', () => parent.postMessage('display:ready', '*'));
+</script>

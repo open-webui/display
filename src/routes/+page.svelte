@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import cursor from '$lib/cursor.html?raw';
+  import display from '$lib/display.html?raw';
   import Standby from '$lib/Standby.svelte';
 
   let html = $state<string | null>(null);
@@ -8,6 +8,9 @@
   let status = $state('Connecting');
   let dark = $state(false);
   let frame = $state<HTMLIFrameElement>();
+  let viewerId = '';
+  let ready = false;
+  let pendingData: object | null = null;
   let timer: number;
   let idle = false;
   let lastX: number;
@@ -33,12 +36,33 @@
   function onMessage(event: MessageEvent) {
     if (!frame || event.source !== frame.contentWindow) return;
     if (event.data?.displayPointer) showCursor(event.data.displayPointer);
-    if (event.data === 'display:ready') setIdle(idle);
+    if (event.data === 'display:ready') {
+      ready = true;
+      setIdle(idle);
+      if (pendingData) {
+        frame.contentWindow?.postMessage({ displayData: pendingData }, '*');
+        pendingData = null;
+      }
+    }
+  }
+
+  function reportViewer() {
+    if (!viewerId) return;
+    void fetch('/viewers/' + viewerId, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        width: innerWidth, height: innerHeight,
+        fullscreen: !!document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches,
+        theme: dark ? 'dark' : 'light'
+      })
+    }).catch(() => {});
   }
 
   function toggleTheme() {
     dark = !dark;
     document.documentElement.classList.toggle('dark', dark);
+    reportViewer();
     try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch {}
   }
 
@@ -79,15 +103,37 @@
     document.documentElement.classList.toggle('dark', dark);
 
     showCursor();
-    const stream = new EventSource('/events');
+    const stream = new EventSource('/events?viewer=true');
     stream.onopen = () => status = 'Connected';
     stream.onerror = () => status = 'Reconnecting';
     stream.onmessage = event => {
-      html = JSON.parse(event.data);
+      if (viewerId !== event.lastEventId) {
+        viewerId = event.lastEventId;
+        reportViewer();
+      }
+      const { content, data } = JSON.parse(event.data);
+      ready = false;
+      pendingData = null;
+      html = content === null ? null : display.replace('__DATA__', encodeURIComponent(JSON.stringify(data))) + content;
       revision++;
     };
+    stream.addEventListener('data', event => {
+      const data = JSON.parse(event.data);
+      if (ready) frame?.contentWindow?.postMessage({ displayData: data }, '*');
+      else pendingData = data;
+    });
+    let resizeTimer: number;
+    function resize() {
+      clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(reportViewer, 100);
+    }
+    window.addEventListener('resize', resize);
+    document.addEventListener('fullscreenchange', reportViewer);
     return () => {
       stream.close();
+      window.removeEventListener('resize', resize);
+      document.removeEventListener('fullscreenchange', reportViewer);
+      clearTimeout(resizeTimer);
       clearTimeout(timer);
       document.documentElement.removeAttribute('data-display-idle');
     };
@@ -102,6 +148,6 @@
 {:else}
   {#key revision}
     <iframe class="fixed inset-0 size-full bg-white" title="Agent content"
-      bind:this={frame} sandbox="allow-scripts" srcdoc={html + cursor}></iframe>
+      bind:this={frame} sandbox="allow-scripts" srcdoc={html}></iframe>
   {/key}
 {/if}

@@ -11,9 +11,10 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
+from html import unescape
 from ipaddress import ip_address
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
 import filetype
@@ -23,7 +24,7 @@ from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Resp
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from fastapi.security import APIKeyHeader
-from fastapi.sse import EventSourceResponse
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
@@ -38,18 +39,17 @@ async def lifespan(_app: object) -> AsyncIterator[None]:
             if not re.fullmatch(r"[1-9][0-9]*", path.stem) or path.is_symlink() or not path.is_file():
                 continue
             try:
-                data = DisplayRequest.model_validate_json(path.read_bytes())
+                data = SavedScreen.model_validate_json(path.read_bytes())
                 revision = int(path.stem)
-                history[revision] = HistoryEntry(id=revision, created_at=path.stat().st_mtime,
-                                                 preview=(data.content or "")[:120])
+                history[revision] = history_entry(revision, path.stat().st_mtime, data)
             except (OSError, ValueError):
                 logging.warning("Skipping unreadable screen %s", path)
         if active_file.is_file() and not active_file.is_symlink():
             try:
                 revision = int(active_file.read_text())
                 data = read_revision(revision)
-                posted = history[revision].created_at.timestamp()
-                show(data.content, posted + data.duration if data.duration else None)
+                posted = active_file.stat().st_mtime
+                show(data.content, posted + data.duration if data.duration else None, revision)
             except (OSError, ValueError, HTTPException):
                 logging.warning("Could not restore the saved screen")
     try:
@@ -102,7 +102,10 @@ if not KEY:
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="Server DISPLAY_KEY")
 timer: asyncio.TimerHandle | None = None
-current = None
+current: str | None = None
+current_revision: int | None = None
+live_data: dict[str, Any] | None = None
+page_version = 0
 displayed_files: set[str] = set()
 changed = asyncio.Event()
 stopping = False
@@ -133,18 +136,51 @@ def is_local(request: Request) -> bool:
 
 
 @app.get("/", include_in_schema=False)
-async def index() -> FileResponse:
-    return FileResponse(frontend / "index.html", headers={
+@app.get("/admin", include_in_schema=False)
+async def index(request: Request) -> FileResponse:
+    page = "admin.html" if request.url.path.endswith("/admin") else "index.html"
+    return FileResponse(frontend / page, headers={
         "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"
     })
 
 
+class Viewer(BaseModel):
+    width: int = Field(gt=0, description="Viewport width in CSS pixels.")
+    height: int = Field(gt=0, description="Viewport height in CSS pixels.")
+    fullscreen: bool = Field(description="Whether the viewer is in fullscreen mode.")
+    theme: Literal["light", "dark"] = Field(description="Viewer theme.")
+
+
+viewers: dict[str, Viewer | None] = {}
+
+
+@app.post("/viewers/{id}", include_in_schema=False, status_code=204, max_body_size=1024)
+async def update_viewer(id: str, viewer: Viewer) -> Response:
+    if id in viewers:
+        viewers[id] = viewer
+    return Response(status_code=204)
+
+
 @app.get("/events", include_in_schema=False, response_class=EventSourceResponse)
-async def events() -> AsyncIterator[str | None]:
-    while not stopping:
-        event = changed
-        yield current
-        await event.wait()
+async def events(viewer: bool = False) -> AsyncIterator[ServerSentEvent]:
+    client = secrets.token_urlsafe(16)
+    if viewer:
+        viewers[client] = None
+    seen = -1
+    try:
+        while not stopping:
+            event = changed
+            if seen != page_version:
+                seen = page_version
+                if viewer:
+                    yield ServerSentEvent(id=client, data={"content": current, "data": live_data})
+                else:
+                    yield ServerSentEvent(raw_data=json.dumps(current))
+            elif viewer:
+                yield ServerSentEvent(event="data", data=live_data)
+            await event.wait()
+    finally:
+        viewers.pop(client, None)
 
 
 @app.get("/proxy", include_in_schema=False)
@@ -214,18 +250,40 @@ class DisplayRequest(BaseModel, extra="forbid"):
         return self
 
 
+ScreenTitle = Annotated[str, Field(pattern=r"\S", max_length=120, description="Name in the saved screens list.")]
+
+
+class SavedScreen(DisplayRequest):
+    """HTML saved in history without changing the live display."""
+    content: HTML
+    title: ScreenTitle | None = Field(default=None, description="Saved name. Defaults to the HTML title or heading.")
+
+
+class RenameRequest(BaseModel, extra="forbid"):
+    title: ScreenTitle
+
+
 class HistoryEntry(BaseModel):
     id: int = Field(description="Revision ID for retrieving the full HTML.")
     created_at: datetime = Field(description="When the screen was posted, in UTC.")
     preview: str = Field(description="First 120 characters of the HTML.")
+    title: str | None = Field(description="Saved name, or a title derived from the HTML when available.")
+    live: bool = Field(default=False, description="Whether this revision is on screen.")
+
+
+def history_entry(revision: int, created_at: float, data: SavedScreen) -> HistoryEntry:
+    content = data.content
+    match = re.search(r"<title\b[^>]*>([^<]+)", content, re.I) or re.search(r"<h1\b[^>]*>([^<]+)", content, re.I)
+    title = unescape(match[1] if match else content.partition("<")[0]).strip()[:120]
+    return HistoryEntry(id=revision, created_at=created_at, preview=content[:120], title=data.title or title or None)
 
 
 RevisionId = Annotated[int, PathParam(gt=0, description="Revision ID returned by list_display_history.")]
 history: dict[int, HistoryEntry] = {}
-session: dict[int, DisplayRequest] = {}
+session: dict[int, SavedScreen] = {}
 
 
-def read_revision(revision: int) -> DisplayRequest:
+def read_revision(revision: int) -> SavedScreen:
     if revision not in history:
         raise HTTPException(404, "Revision not found")
     if not persist:
@@ -234,13 +292,15 @@ def read_revision(revision: int) -> DisplayRequest:
     if path.is_symlink() or not path.is_file():
         raise HTTPException(404, "Revision not found")
     try:
-        return DisplayRequest.model_validate_json(path.read_bytes())
+        return SavedScreen.model_validate_json(path.read_bytes())
     except (OSError, ValidationError):
         raise HTTPException(500, "Could not read revision")
 
 
 class DisplayState(BaseModel):
     content: str | None = Field(description="HTML currently on screen, or null when idle.")
+    data: dict[str, Any] | None = Field(description="Latest JSON object for this page, or null before its first update.")
+    viewers: list[Viewer] = Field(description="Connected browser viewports. Empty when no viewers are connected.")
 
 
 class Success(BaseModel):
@@ -249,16 +309,87 @@ class Success(BaseModel):
 
 @app.get("/display", dependencies=[Depends(verify_api_key)], operation_id="get_display")
 async def get_display(response: Response) -> DisplayState:
-    """Read the HTML currently on screen, or null when idle."""
+    """Read HTML, latest data and connected viewers. Check viewport size, fullscreen and theme before designing a page."""
     response.headers["Cache-Control"] = "no-store"
-    return DisplayState(content=current)
+    return DisplayState(content=current, data=live_data, viewers=[v for v in viewers.values() if v is not None])
+
+
+proxy_hint = "The live data proxy is disabled."
+if proxy_hosts:
+    proxy_hint = (
+        "If CORS blocks a public HTTPS feed, use fetch('/proxy?url=' + encodeURIComponent(url)) "
+        "in the HTML. Keep credentials out of the page."
+    )
+    if "*" not in proxy_hosts:
+        proxy_hint += f" Allowed hosts: {', '.join(sorted(proxy_hosts))}."
+
+
+@app.post(
+    "/display/data", dependencies=[Depends(verify_api_key)], operation_id="set_display_data",
+    max_body_size=MAX_HTML_MB * 1_000_000,
+    description=(
+        "Push agent-provided data to the current page. For a public feed, prefer fetch(url) in the HTML. "
+        f"{proxy_hint} "
+        "First call set_display with HTML that defines display.ondata = data => render(data). "
+        "Each call replaces display.data and runs the callback without reloading or resetting the timer. "
+        "New viewers receive the latest object. It resets to null on page replacement, clear or server restart."
+    ),
+)
+async def set_display_data(data: Annotated[dict[str, Any], Body(
+    description="Complete JSON object for the current page.", examples=[{"temperature": 24}]
+)]) -> Success:
+    global live_data
+    if current is None:
+        raise HTTPException(409, "Set display content before sending data")
+    live_data = data
+    notify_viewers()
+    return Success(ok=True)
 
 
 @app.get("/display/history", dependencies=[Depends(verify_api_key)], operation_id="list_display_history")
 async def list_display_history(response: Response) -> list[HistoryEntry]:
     """List recent screens newest first. Use a revision ID to read the full HTML."""
     response.headers["Cache-Control"] = "no-store"
-    return [history[key] for key in sorted(history, reverse=True)]
+    return [history[key].model_copy(update={"live": key == current_revision}) for key in sorted(history, reverse=True)]
+
+
+def write_revision(revision: int, data: SavedScreen, created_at: float) -> None:
+    if persist:
+        with tempfile.TemporaryDirectory(dir=history_dir) as folder:
+            temp = Path(folder) / "revision"
+            temp.touch(mode=0o600)
+            temp.write_text(data.model_dump_json(exclude_none=True), encoding="utf-8")
+            os.utime(temp, (created_at, created_at))
+            temp.replace(history_dir / f"{revision}.json")
+    else:
+        session[revision] = data
+    history[revision] = history_entry(revision, created_at, data)
+
+
+def save_revision(data: SavedScreen, *, publish: bool) -> HistoryEntry:
+    # Saving a draft must not evict the live screen or lose it on restart.
+    if not publish and DISPLAY_HISTORY_LIMIT == 1 and current_revision in history:
+        raise HTTPException(409, "History needs room for both the live screen and a saved version")
+    revision = max(time.time_ns() // 1000, max(history, default=0) + 1)
+    write_revision(revision, data, time.time())
+    while len(history) > DISPLAY_HISTORY_LIMIT:
+        remove_revision(min(key for key in history if publish or key != current_revision))
+    return history[revision]
+
+
+@app.post("/display/history", dependencies=[Depends(verify_api_key)], operation_id="save_display_revision",
+          status_code=201, max_body_size=MAX_HTML_MB * 1_000_000)
+async def save_display_revision(data: SavedScreen) -> HistoryEntry:
+    """Save a new version without changing the display. Call show_display_revision with its ID to put it live."""
+    return save_revision(data, publish=False)
+
+
+@app.patch("/display/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="rename_display_revision")
+async def rename_display_revision(id: RevisionId, data: RenameRequest) -> Success:
+    """Rename a saved screen without changing the HTML, timer, live data or history order."""
+    saved = read_revision(id).model_copy(update={"title": data.title.strip()})
+    write_revision(id, saved, history[id].created_at.timestamp())
+    return Success(ok=True)
 
 
 @app.get("/display/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="get_display_revision")
@@ -266,6 +397,13 @@ async def get_display_revision(id: RevisionId, response: Response) -> DisplayReq
     """Read a previous screen and its original duration. Edit and submit it to set_display to create a new revision."""
     response.headers["Cache-Control"] = "no-store"
     return read_revision(id)
+
+
+@app.post("/display/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="show_display_revision")
+async def show_display_revision(id: RevisionId) -> Success:
+    """Show a saved screen without duplicating it. Restart its original timer and reset live data."""
+    activate(id, read_revision(id))
+    return Success(ok=True)
 
 
 def remove_revision(revision: int) -> None:
@@ -300,16 +438,6 @@ async def clear_display_history() -> Success:
     return Success(ok=True)
 
 
-proxy_hint = "The live data proxy is disabled."
-if proxy_hosts:
-    proxy_hint = (
-        "If CORS blocks a public HTTPS feed, use fetch('/proxy?url=' + encodeURIComponent(url)) "
-        "in the HTML. Keep credentials out of the page."
-    )
-    if "*" not in proxy_hosts:
-        proxy_hint += f" Allowed hosts: {', '.join(sorted(proxy_hosts))}."
-
-
 @app.post(
     "/display",
     operation_id="set_display",
@@ -317,8 +445,11 @@ if proxy_hosts:
     max_body_size=MAX_HTML_MB * 1_000_000,
     description=(
         "Replace the screen with HTML. Set duration in seconds to clear it automatically. "
-        "Send null as content to clear immediately. "
-        f"Raw text/html stays on screen until replaced. Maximum request size: {MAX_HTML_MB} MB. {proxy_hint}"
+        "Send null as content to clear. Check get_display for viewer sizes. "
+        f"Prefer direct URLs or fetch(url) in the page so it updates independently. {proxy_hint} "
+        "Only use set_display_data for agent-pushed updates. In the HTML, assign display.ondata = data => render(data) "
+        "to receive the latest object and future updates. Read display.data at any time, initially null. "
+        f"Replacing HTML resets data. Raw text/html stays until replaced. Maximum request size: {MAX_HTML_MB} MB."
     ),
     openapi_extra={"requestBody": {"content": {
         "text/html": {"schema": {"type": "string"}, "example": "<h1>Hello</h1>"}
@@ -328,29 +459,25 @@ async def set_display(data: Annotated[DisplayRequest, Body(openapi_examples={
     "single": {"summary": "Show HTML", "value": {"content": "<h1>Hello</h1>"}},
     "timed": {"summary": "Show for 10 seconds", "value": {"content": "<h1>Ready</h1>", "duration": 10}},
 })]) -> Success:
-    now = time.time()
+    revision = None
     if data.content is not None:
-        # Avoid reusing a deleted ID when an agent holds an older history list.
-        revision = max(time.time_ns() // 1000, max(history, default=0) + 1)
-        if persist:
-            with tempfile.TemporaryDirectory(dir=history_dir) as folder:
-                temp = Path(folder) / "revision"
-                temp.touch(mode=0o600)
-                temp.write_text(data.model_dump_json(exclude_none=True), encoding="utf-8")
-                temp.replace(history_dir / f"{revision}.json")
-                temp.write_text(str(revision))
-                temp.replace(active_file)
-        else:
-            session[revision] = data
-        history[revision] = HistoryEntry(id=revision, created_at=now, preview=data.content[:120])
-        while len(history) > DISPLAY_HISTORY_LIMIT:
-            remove_revision(min(history))
-    show(data.content, now + data.duration if data.duration else None)
+        revision = save_revision(SavedScreen(content=data.content, duration=data.duration), publish=True).id
+    activate(revision, data)
     return Success(ok=True)
 
 
-def show(content: str | None, expires_at: float | None = None) -> None:
-    global current, displayed_files, changed, timer
+def activate(revision: int | None, data: DisplayRequest) -> None:
+    if persist and revision is not None:
+        # The pointer's timestamp starts the timer, even for an older revision.
+        with tempfile.TemporaryDirectory(dir=history_dir) as folder:
+            temp = Path(folder) / "current"
+            temp.write_text(str(revision))
+            temp.replace(active_file)
+    show(data.content, time.time() + data.duration if data.duration else None, revision)
+
+
+def show(content: str | None, expires_at: float | None = None, revision: int | None = None) -> None:
+    global current, current_revision, displayed_files, live_data, page_version, timer
     if timer:
         timer.cancel()
         timer = None
@@ -362,11 +489,19 @@ def show(content: str | None, expires_at: float | None = None) -> None:
             content = None
 
     current = content
+    current_revision = revision if content is not None else None
+    live_data = None
+    page_version += 1
     displayed_files = {unquote(path) for path in re.findall(r"""/files/([^/?"'`#<>()\r\n]+)""", current or "")}
-    changed.set()
-    changed = asyncio.Event()
+    notify_viewers()
     if persist and content is None:
         active_file.unlink(missing_ok=True)
+
+
+def notify_viewers() -> None:
+    global changed
+    changed.set()
+    changed = asyncio.Event()
 
 
 class FileInfo(BaseModel):

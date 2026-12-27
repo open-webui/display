@@ -31,16 +31,15 @@
   <header class="flex items-center gap-2 px-5">
     <img src={logo} alt="Open WebUI Display" class="mr-auto size-7 dark:invert" />
     <button class="control" onclick={toggleTheme} aria-pressed={dark} aria-label="Dark mode" title="Toggle dark mode">
-      <svg class="dark:hidden" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>
-      <svg class="hidden dark:block" viewBox="0 0 24 24">
-        <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
-      </svg>
+      {#if dark}
+        <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/sun-light.svg)]"></span>
+      {:else}
+        <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/half-moon.svg)]"></span>
+      {/if}
     </button>
     <button class="control" onclick={fullscreen} aria-label="Toggle fullscreen" title="Toggle fullscreen">
-      <svg viewBox="0 0 24 24">
-        <path class="expand" d="M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16"/>
-        <path class="collapse" d="M3 8H8V3M16 3V8H21M21 16H16V21M8 21V16H3"/>
-      </svg>
+      <span aria-hidden="true" class="glyph enter-fullscreen size-4 mask-[url(iconoir/icons/expand.svg)]"></span>
+      <span aria-hidden="true" class="glyph exit-fullscreen size-4 mask-[url(iconoir/icons/collapse.svg)]"></span>
     </button>
   </header>
   <main class="m-auto text-center tracking-tight">

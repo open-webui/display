@@ -1,0 +1,12 @@
+<!doctype html>
+<script>
+  // Object URLs must be created in the sandbox that will load them.
+  window.onmessage = event => {
+    if (event.source !== parent) return;
+    let { html, files } = event.data;
+    for (const [path, file] of files) html = html.replaceAll(path, URL.createObjectURL(file));
+    document.open();
+    document.write(html);
+    document.close();
+  };
+</script>

@@ -1,19 +1,16 @@
 @import "tailwindcss" source(".");
+@import "./routes/admin/admin.css";
 @custom-variant dark (&:where(.dark, .dark *));
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
 }
 @layer components {
+  .glyph { @apply block size-3.5 shrink-0 bg-current mask-contain mask-no-repeat; }
   .control {
     @apply grid size-6 cursor-pointer place-items-center rounded-lg p-0 text-neutral-500 transition-colors pointer-coarse:size-10 dark:text-neutral-400;
     @apply hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100;
   }
-  .control svg {
-    @apply size-4 fill-none stroke-current stroke-[1.75];
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  :fullscreen .expand, :root:not(:fullscreen) .collapse { display: none }
+  :fullscreen .enter-fullscreen, :root:not(:fullscreen) .exit-fullscreen { display: none }
 }
 
 :root[data-display-idle], :root[data-display-idle] * {

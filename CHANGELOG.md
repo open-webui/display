@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.8] - 2026-12-26
+
+### Added
+
+- Sign in to `/admin` with the API key to search, preview, rename, edit and delete saved screens. Save HTML edits as a new version, then choose **Set live** when ready.
+- Browse saved screens in the thumbnail strip on desktop and mobile. Collapse the desktop sidebar to give the preview more room.
+- Save a version with `POST /display/history`, rename it with `PATCH /display/history/{id}` or put it live with `POST /display/history/{id}`. History now includes `title` and `live`.
+- `GET /display` reports each connected viewer’s viewport size, fullscreen state and theme.
+- Push JSON with `POST /display/data` or `set_display_data` without reloading the page. Read `display.data` or set `display.ondata` to receive updates.
+
 ## [0.1.7] - 2026-12-26
 
 ### Added
