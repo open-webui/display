@@ -4,6 +4,7 @@
   import Standby from '$lib/Standby.svelte';
 
   let html = $state<string | null>(null);
+  let overlay = $state<{ content: string } | null>(null);
   let revision = $state(0);
   let status = $state('Connecting');
   let dark = $state(false);
@@ -104,8 +105,24 @@
 
     showCursor();
     const stream = new EventSource('/events?viewer=true');
+    let overlayTimer: number;
+    function dismissOverlay() {
+      clearTimeout(overlayTimer);
+      overlay = null;
+    }
     stream.onopen = () => status = 'Connected';
-    stream.onerror = () => status = 'Reconnecting';
+    stream.onerror = () => {
+      dismissOverlay();
+      status = 'Reconnecting';
+    };
+    stream.addEventListener('overlay', event => {
+      dismissOverlay();
+      const { content, duration } = JSON.parse(event.data);
+      if (content === null) return;
+      overlay = { content };
+      // Expire locally even if the connection stalls before the server clears it.
+      if (duration * 1000 <= 2147483647) overlayTimer = window.setTimeout(dismissOverlay, duration * 1000);
+    });
     stream.onmessage = event => {
       if (viewerId !== event.lastEventId) {
         viewerId = event.lastEventId;
@@ -128,9 +145,12 @@
       resizeTimer = window.setTimeout(reportViewer, 100);
     }
     window.addEventListener('resize', resize);
+    window.addEventListener('pagehide', dismissOverlay);
     document.addEventListener('fullscreenchange', reportViewer);
     return () => {
       stream.close();
+      dismissOverlay();
+      window.removeEventListener('pagehide', dismissOverlay);
       window.removeEventListener('resize', resize);
       document.removeEventListener('fullscreenchange', reportViewer);
       clearTimeout(resizeTimer);
@@ -149,5 +169,12 @@
   {#key revision}
     <iframe class="fixed inset-0 size-full bg-white" title="Agent content"
       bind:this={frame} sandbox="allow-scripts" srcdoc={html}></iframe>
+  {/key}
+{/if}
+
+{#if overlay}
+  {#key overlay}
+    <iframe class="pointer-events-none fixed inset-0 z-10 size-full bg-transparent" title="Agent overlay"
+      sandbox="allow-scripts" inert srcdoc={'<!doctype html><meta name="color-scheme" content="light dark">' + overlay.content}></iframe>
   {/key}
 {/if}

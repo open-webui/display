@@ -25,6 +25,8 @@ curl "$DISPLAY_URL/display" -H "X-API-Key: $DISPLAY_KEY" \
 
 HTML stays live until replaced. Add `"duration":10` for ten seconds or send `{"content":null}` to clear.
 
+Send `{"overlay":true,"content":"<mark>Meeting in 5 minutes</mark>"}` to connected viewers only. Overlays expire after 10 seconds by default and are never saved. Use `{"overlay":true,"content":null}` to dismiss.
+
 [Admin](http://localhost:8000/admin) uses the same key. Preview or edit saved screens, then choose **Set live** to publish a version.
 
 [API reference](http://localhost:8000/docs) · [Changelog](CHANGELOG.md)

@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.9] - 2026-12-26
+
+### Added
+
+- Send temporary HTML overlays with `overlay: true` in `POST /display` or `set_display`. Only connected viewers see them. They never enter history or replay on reconnect.
+
 ## [0.1.8] - 2026-12-26
 
 ### Added

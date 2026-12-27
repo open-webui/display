@@ -57,6 +57,8 @@ async def lifespan(_app: object) -> AsyncIterator[None]:
     finally:
         if timer:
             timer.cancel()
+        if overlay_timer:
+            overlay_timer.cancel()
 
 
 app = FastAPI(title="Display", redoc_url=None, lifespan=lifespan)
@@ -106,7 +108,11 @@ current: str | None = None
 current_revision: int | None = None
 live_data: dict[str, Any] | None = None
 page_version = 0
+data_version = 0
 displayed_files: set[str] = set()
+overlay_files: set[str] = set()
+overlay_timer: asyncio.TimerHandle | None = None
+pending_overlays: dict[str, ServerSentEvent] = {}
 changed = asyncio.Event()
 stopping = False
 
@@ -161,26 +167,37 @@ async def update_viewer(id: str, viewer: Viewer) -> Response:
     return Response(status_code=204)
 
 
-@app.get("/events", include_in_schema=False, response_class=EventSourceResponse)
+async def no_store(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
+@app.get("/events", include_in_schema=False, response_class=EventSourceResponse, dependencies=[Depends(no_store)])
 async def events(viewer: bool = False) -> AsyncIterator[ServerSentEvent]:
     client = secrets.token_urlsafe(16)
     if viewer:
         viewers[client] = None
-    seen = -1
+    seen = seen_data = -1
     try:
         while not stopping:
             event = changed
             if seen != page_version:
                 seen = page_version
+                seen_data = data_version
                 if viewer:
                     yield ServerSentEvent(id=client, data={"content": current, "data": live_data})
                 else:
                     yield ServerSentEvent(raw_data=json.dumps(current))
-            elif viewer:
+            elif viewer and seen_data != data_version:
+                seen_data = data_version
                 yield ServerSentEvent(event="data", data=live_data)
+            if client in pending_overlays:
+                yield pending_overlays.pop(client)
             await event.wait()
     finally:
         viewers.pop(client, None)
+        pending_overlays.pop(client, None)
+        if not viewers and overlay_timer:
+            send_overlay(None)
 
 
 @app.get("/proxy", include_in_schema=False)
@@ -224,13 +241,13 @@ def proxy(url: str) -> Response:
 HTML = Annotated[str, Field(pattern=r"\S", description="Non-blank HTML rendered in a sandbox.")]
 
 
-class DisplayRequest(BaseModel, extra="forbid"):
+class ScreenContent(BaseModel, extra="forbid"):
     """Show HTML until replaced or expired, or clear the screen."""
 
-    content: HTML | None = Field(description="HTML to display, or null to clear the screen.")
+    content: HTML | None = Field(description="HTML to display, or null to clear the targeted layer.")
     duration: float | None = Field(
         default=None, gt=0, strict=True, allow_inf_nan=False,
-        description="Seconds before clearing the screen. Omit to keep the HTML on screen."
+        description="Seconds until expiry. Omit to keep a screen until replaced. Overlays default to 10 seconds."
     )
 
     @model_validator(mode="before")
@@ -244,16 +261,25 @@ class DisplayRequest(BaseModel, extra="forbid"):
         return data
 
     @model_validator(mode="after")
-    def validate_duration(self) -> "DisplayRequest":
+    def validate_duration(self) -> "ScreenContent":
         if self.content is None and self.duration is not None:
-            raise ValueError("Omit duration when clearing the screen")
+            raise ValueError("Omit duration when clearing")
         return self
+
+
+class DisplayRequest(ScreenContent):
+    """Replace the screen or send a temporary overlay to connected viewers."""
+
+    overlay: bool = Field(
+        default=False, strict=True,
+        description="Show over the running screen without saving or replaying. Set content to null to dismiss only the overlay."
+    )
 
 
 ScreenTitle = Annotated[str, Field(pattern=r"\S", max_length=120, description="Name in the saved screens list.")]
 
 
-class SavedScreen(DisplayRequest):
+class SavedScreen(ScreenContent):
     """HTML saved in history without changing the live display."""
     content: HTML
     title: ScreenTitle | None = Field(default=None, description="Saved name. Defaults to the HTML title or heading.")
@@ -338,10 +364,11 @@ if proxy_hosts:
 async def set_display_data(data: Annotated[dict[str, Any], Body(
     description="Complete JSON object for the current page.", examples=[{"temperature": 24}]
 )]) -> Success:
-    global live_data
+    global live_data, data_version
     if current is None:
         raise HTTPException(409, "Set display content before sending data")
     live_data = data
+    data_version += 1
     notify_viewers()
     return Success(ok=True)
 
@@ -393,7 +420,7 @@ async def rename_display_revision(id: RevisionId, data: RenameRequest) -> Succes
 
 
 @app.get("/display/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="get_display_revision")
-async def get_display_revision(id: RevisionId, response: Response) -> DisplayRequest:
+async def get_display_revision(id: RevisionId, response: Response) -> ScreenContent:
     """Read a previous screen and its original duration. Edit and submit it to set_display to create a new revision."""
     response.headers["Cache-Control"] = "no-store"
     return read_revision(id)
@@ -445,6 +472,9 @@ async def clear_display_history() -> Success:
     max_body_size=MAX_HTML_MB * 1_000_000,
     description=(
         "Replace the screen with HTML. Set duration in seconds to clear it automatically. "
+        "Set overlay=true to send temporary HTML in a transparent, click-through layer to connected viewers only. "
+        "It replaces any previous overlay, expires after duration (default 10 seconds), and is never saved or replayed. "
+        "Use overlay=true with null content to dismiss it. The underlying page, timer and data are unchanged. "
         "Send null as content to clear. Check get_display for viewer sizes. "
         f"Prefer direct URLs or fetch(url) in the page so it updates independently. {proxy_hint} "
         "Only use set_display_data for agent-pushed updates. In the HTML, assign display.ondata = data => render(data) "
@@ -458,7 +488,15 @@ async def clear_display_history() -> Success:
 async def set_display(data: Annotated[DisplayRequest, Body(openapi_examples={
     "single": {"summary": "Show HTML", "value": {"content": "<h1>Hello</h1>"}},
     "timed": {"summary": "Show for 10 seconds", "value": {"content": "<h1>Ready</h1>", "duration": 10}},
+    "overlay": {"summary": "Show a temporary reminder", "value": {
+        "overlay": True, "duration": 10,
+        "content": "<div style='position:fixed;bottom:5%;right:3%;padding:1em;background:#222;color:white'>Meeting in 5 minutes</div>"
+    }},
+    "dismiss": {"summary": "Dismiss the overlay", "value": {"overlay": True, "content": None}},
 })]) -> Success:
+    if data.overlay:
+        send_overlay(data.content, data.duration)
+        return Success(ok=True)
     revision = None
     if data.content is not None:
         revision = save_revision(SavedScreen(content=data.content, duration=data.duration), publish=True).id
@@ -466,7 +504,30 @@ async def set_display(data: Annotated[DisplayRequest, Body(openapi_examples={
     return Success(ok=True)
 
 
-def activate(revision: int | None, data: DisplayRequest) -> None:
+def linked_files(content: str | None) -> set[str]:
+    return {unquote(path) for path in re.findall(r"""/files/([^/?"'`#<>()\r\n]+)""", content or "")}
+
+
+def send_overlay(content: str | None, duration: float | None = None) -> None:
+    global overlay_timer
+    if overlay_timer:
+        overlay_timer.cancel()
+        overlay_timer = None
+    overlay_files.clear()
+    if not viewers:
+        return
+
+    # Only current connections get the event. Each drops its copy on delivery.
+    if content is not None:
+        duration = duration or 10
+        overlay_files.update(linked_files(content))
+        overlay_timer = asyncio.get_running_loop().call_later(duration, send_overlay, None)
+    event = ServerSentEvent(event="overlay", data={"content": content, "duration": duration})
+    pending_overlays.update(dict.fromkeys(viewers, event))
+    notify_viewers()
+
+
+def activate(revision: int | None, data: ScreenContent) -> None:
     if persist and revision is not None:
         # The pointer's timestamp starts the timer, even for an older revision.
         with tempfile.TemporaryDirectory(dir=history_dir) as folder:
@@ -492,7 +553,7 @@ def show(content: str | None, expires_at: float | None = None, revision: int | N
     current_revision = revision if content is not None else None
     live_data = None
     page_version += 1
-    displayed_files = {unquote(path) for path in re.findall(r"""/files/([^/?"'`#<>()\r\n]+)""", current or "")}
+    displayed_files = linked_files(current)
     notify_viewers()
     if persist and content is None:
         active_file.unlink(missing_ok=True)
@@ -539,7 +600,7 @@ Filename = Annotated[str, PathParam(description="Stored filename returned by POS
 )
 async def download_file(name: Filename, request: Request, api_key: str | None = Security(api_key_header)) -> FileResponse:
     """Remote viewers can read media linked in the current HTML. Other downloads require the API key."""
-    if not is_local(request) and name not in displayed_files:
+    if not is_local(request) and name not in displayed_files and name not in overlay_files:
         await verify_api_key(api_key)
     return FileResponse(file_path(name), headers={"Cache-Control": "no-store"})
 
