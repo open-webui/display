@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.10] - 2026-12-26
+
+### Fixed
+
+- Admin now receives saved screen changes over SSE without polling or reloading unchanged previews.
+- Overlays stay transparent when the display and browser use different themes.
+
 ## [0.1.9] - 2026-12-26
 
 ### Added

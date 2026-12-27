@@ -27,6 +27,8 @@
   let width = $state(0);
   let visible = $state(false);
   let video = $state(false);
+  // History polling replaces the list objects even when the revision is unchanged.
+  const revision = $derived(id);
 
   function observe(node: HTMLElement) {
     if (!thumbnail) return;
@@ -40,7 +42,6 @@
     files.clear();
     video = false;
     if (thumbnail && !visible) return;
-    const revision = id;
     const edited = draft;
     const headers = { 'X-API-Key': apiKey };
     const controller = new AbortController();

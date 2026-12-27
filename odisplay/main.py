@@ -114,6 +114,7 @@ overlay_files: set[str] = set()
 overlay_timer: asyncio.TimerHandle | None = None
 pending_overlays: dict[str, ServerSentEvent] = {}
 changed = asyncio.Event()
+history_changed = asyncio.Event()
 stopping = False
 
 
@@ -125,6 +126,7 @@ class DisplayServer(uvicorn.Server):
         if timer:
             timer.cancel()
         changed.set()
+        history_changed.set()
         await super().shutdown(sockets)
 
 
@@ -373,11 +375,26 @@ async def set_display_data(data: Annotated[dict[str, Any], Body(
     return Success(ok=True)
 
 
-@app.get("/display/history", dependencies=[Depends(verify_api_key)], operation_id="list_display_history")
-async def list_display_history(response: Response) -> list[HistoryEntry]:
+@app.get("/display/history", dependencies=[Depends(verify_api_key), Depends(no_store)], operation_id="list_display_history")
+async def list_display_history() -> list[HistoryEntry]:
     """List recent screens newest first. Use a revision ID to read the full HTML."""
-    response.headers["Cache-Control"] = "no-store"
     return [history[key].model_copy(update={"live": key == current_revision}) for key in sorted(history, reverse=True)]
+
+
+@app.get("/display/history/events", response_class=EventSourceResponse, include_in_schema=False,
+         dependencies=[Depends(verify_api_key), Depends(no_store)])
+async def history_events() -> AsyncIterator[list[HistoryEntry]]:
+    """Send the current list on connect and whenever history or the live selection changes."""
+    while not stopping:
+        event = history_changed
+        yield await list_display_history()
+        await event.wait()
+
+
+def notify_history() -> None:
+    global history_changed
+    history_changed.set()
+    history_changed = asyncio.Event()
 
 
 def write_revision(revision: int, data: SavedScreen, created_at: float) -> None:
@@ -391,6 +408,7 @@ def write_revision(revision: int, data: SavedScreen, created_at: float) -> None:
     else:
         session[revision] = data
     history[revision] = history_entry(revision, created_at, data)
+    notify_history()
 
 
 def save_revision(data: SavedScreen, *, publish: bool) -> HistoryEntry:
@@ -439,6 +457,7 @@ def remove_revision(revision: int) -> None:
     else:
         del session[revision]
     del history[revision]
+    notify_history()
 
 
 @app.delete("/display/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="delete_display_revision")
@@ -462,6 +481,7 @@ async def clear_display_history() -> Success:
                 path.unlink()
     history.clear()
     session.clear()
+    notify_history()
     return Success(ok=True)
 
 
@@ -555,6 +575,7 @@ def show(content: str | None, expires_at: float | None = None, revision: int | N
     page_version += 1
     displayed_files = linked_files(current)
     notify_viewers()
+    notify_history()
     if persist and content is None:
         active_file.unlink(missing_ok=True)
 

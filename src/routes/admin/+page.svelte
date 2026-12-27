@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { EventSource } from 'eventsource';
   import { onMount, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import Editor from './Editor.svelte';
@@ -53,27 +54,42 @@
     return d.toDateString() === new Date().toDateString() ? time.format(d) : date.format(d);
   }
 
-  async function refresh() {
-    if (loading || publishing || deleting) return;
+  let stream: EventSource | undefined;
+
+  function signIn() {
+    if (loading) return;
     loading = true;
-    try {
-      const response = await fetch('/display/history', { headers: { 'X-API-Key': key } });
-      if (response.status === 401) {
-        screens = null;
-        key = '';
-        error = 'Invalid API key';
-        return;
-      }
-      if (!response.ok) throw Error();
-      const entries: Screen[] = await response.json();
+    error = '';
+    stream = new EventSource('/display/history/events', {
+      fetch: (url, init) => fetch(url, {
+        ...init, redirect: 'error', headers: { ...init.headers, 'X-API-Key': key }
+      })
+    });
+    stream.onmessage = event => {
+      const entries: Screen[] = JSON.parse(event.data);
       if (!entries.some(s => s.id === selected)) selected = entries.find(s => s.live)?.id ?? entries[0]?.id;
+      if (target) {
+        target = entries.find(s => s.id === target?.id);
+        if (!target) {
+          menu.hidePopover();
+          confirmDelete.close();
+        }
+      }
       screens = entries;
-      error = '';
-    } catch {
-      error = 'Could not load saved screens';
-    } finally {
       loading = false;
-    }
+      error = '';
+    };
+    stream.onerror = event => {
+      if (event.code === 401 || !screens || stream?.readyState === EventSource.CLOSED) {
+        stream?.close();
+        screens = null;
+        loading = false;
+        key = '';
+        error = event.code === 401 ? 'Invalid API key' : 'Could not load saved screens';
+      } else {
+        error = 'Reconnecting…';
+      }
+    };
   }
 
   function openMenu(button: HTMLButtonElement, item: Screen) {
@@ -113,18 +129,16 @@
       });
       if (!response.ok) throw Error();
       if (!value.toLowerCase().includes(query.trim().toLowerCase())) query = '';
-      await refresh();
     } catch {
       error = 'Could not rename this screen.';
     }
   }
 
-  async function saved(id: number) {
+  function saved(id: number) {
     editing = undefined;
     selected = id;
     query = '';
     drawer = false;
-    await refresh();
     list?.scrollTo(0, 0);
   }
 
@@ -138,7 +152,6 @@
       if (!response.ok) throw Error();
       confirmDelete.close();
       deleting = false;
-      await refresh();
     } catch {
       deleting = false;
       confirmDelete.close();
@@ -158,7 +171,6 @@
       publishing = false;
       selected = item.id;
       drawer = false;
-      await refresh();
     } catch {
       error = 'Could not show this screen. Try again.';
       publishing = false;
@@ -199,8 +211,7 @@
     let theme;
     try { theme = localStorage.getItem('theme'); } catch {}
     document.documentElement.classList.toggle('dark', theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
-    const timer = setInterval(() => { if (screens && !renaming && !editing && !document.hidden && !menu?.matches(':popover-open') && !confirmDelete?.open) void refresh(); }, 5000);
-    return () => clearInterval(timer);
+    return () => stream?.close();
   });
 </script>
 
@@ -208,7 +219,7 @@
 <svelte:window onkeydown={navigate} />
 
 {#if !screens}
-  <SignIn bind:key {loading} {error} signIn={refresh} />
+  <SignIn bind:key {loading} {error} {signIn} />
 {:else}
   <div class="admin flex h-dvh bg-white text-[13px] leading-5 text-base-700 dark:bg-base-900 dark:text-base-300">
     {#if drawer}

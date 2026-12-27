@@ -174,7 +174,7 @@
 
 {#if overlay}
   {#key overlay}
-    <iframe class="pointer-events-none fixed inset-0 z-10 size-full bg-transparent" title="Agent overlay"
+    <iframe class="pointer-events-none fixed inset-0 z-10 size-full bg-transparent scheme-light-dark" title="Agent overlay"
       sandbox="allow-scripts" inert srcdoc={'<!doctype html><meta name="color-scheme" content="light dark">' + overlay.content}></iframe>
   {/key}
 {/if}
