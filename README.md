@@ -26,7 +26,7 @@ Paste this into an agent that can run terminal commands.
 Set up Portal for me using https://raw.githubusercontent.com/open-webui/portal/main/SETUP.md
 ```
 
-Open the link your agent sends you and reply with the six-digit code. Your screen turns into a live world clock with your local time front and center.
+Open the link your agent sends you and reply with the six-digit code. Once the world clock appears, you can [go fullscreen](GUIDE.md#fullscreen-and-installation) and [keep the screen awake](GUIDE.md#keep-the-screen-awake).
 
 <details>
 <summary><strong>Set it up yourself</strong></summary>
@@ -48,15 +48,6 @@ Paste this prompt into any agent that can make HTTP requests. If it runs on anot
 For everyday use, [create a key](GUIDE.md#api-keys) limited to Kitchen and store it in your agent’s environment. Keep the admin key private.
 
 **Prefer [MCP](GUIDE.md#mcp)?** It’s on by default. In Open WebUI or another compatible client, add `http://localhost:8000/mcp` as a Streamable HTTP server with your agent key as the bearer token.
-
-</details>
-
-<details>
-<summary><strong>Fullscreen and keeping the screen awake</strong></summary>
-
-Choose **Viewer settings → Enter fullscreen** or [install Portal on Android](GUIDE.md#fullscreen-and-installation) to launch fullscreen.
-
-**Want the screen to stay awake?** You can [change the device’s sleep settings](GUIDE.md#keep-the-screen-awake) even on the HTTP demo. On `localhost` or [HTTPS](GUIDE.md#https-on-another-device), Portal automatically asks the browser to keep the screen awake while the tab is visible.
 
 </details>
 
