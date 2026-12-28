@@ -51,7 +51,14 @@ FastAPI serves `/manifest.webmanifest`. The app opens at `/viewer/` on the same 
 
 ## Screens and overlays
 
-Send `{"content":"<h1>Hello, room.</h1>"}` to `POST /portal` or MCP `set_portal`. Add `"duration":10` to clear after ten seconds, or send `{"content":null}` to clear immediately. Manage saved screens in [Admin](http://localhost:8000/admin) with your [API key](#api-keys).
+To show **Hello, Kitchen!** on a paired screen named `Kitchen`, send its name and HTML to `POST /portal`.
+
+```sh
+curl --fail "$PORTAL_URL/portal" -H "X-API-Key: $PORTAL_API_KEY" \
+  --json '{"viewer":"Kitchen","content":"<h1>Hello, Kitchen!</h1>"}'
+```
+
+You can send the same JSON to MCP `set_portal`. Add `"duration":10` to clear after ten seconds, or send `{"content":null}` to clear immediately. Manage saved screens in [Admin](http://localhost:8000/admin) with your [API key](#api-keys).
 
 - `GET /portal` or `get_portal` lists connected viewers, capabilities, active overlay IDs and state. Use `viewer` to inspect one viewer's screen and data.
 - Add `"viewer":"Kitchen"` to target a unique name or use its public ID. Portal remembers each browser by ID, even after a rename.

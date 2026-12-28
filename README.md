@@ -20,8 +20,6 @@ That artifact you made in chat? It’s 65 inches now.
 
 Run this demo only on an isolated network. For everyday use, [set your own keys](GUIDE.md#server-keys).
 
-#### Let your agent set it up
-
 Paste this into an agent that can run terminal commands.
 
 ```text
@@ -30,7 +28,8 @@ Set up Portal for me using https://raw.githubusercontent.com/open-webui/portal/m
 
 Open the link your agent sends you and reply with the six-digit code. Your screen turns into a live world clock with your local time front and center.
 
-#### Set it up yourself
+<details>
+<summary><strong>Set it up yourself</strong></summary>
 
 ```sh
 uvx oportal@latest --host 0.0.0.0 --admin-api-key open-sesame --api-key agent-007
@@ -50,29 +49,16 @@ For everyday use, [create a key](GUIDE.md#api-keys) limited to Kitchen and store
 
 **Prefer [MCP](GUIDE.md#mcp)?** It’s on by default. In Open WebUI or another compatible client, add `http://localhost:8000/mcp` as a Streamable HTTP server with your agent key as the bearer token.
 
-##### Or send a message with curl
+</details>
 
-```sh
-curl http://localhost:8000/portal -H "X-API-Key: agent-007" \
-  --json '{"viewer":"Kitchen","content":"<h1>Hello, Kitchen!</h1>"}'
-```
-
-The Portal tab should now show **Hello, Kitchen!** Omit `viewer` to reach every screen the key can access.
+<details>
+<summary><strong>Fullscreen and keeping the screen awake</strong></summary>
 
 Choose **Viewer settings → Enter fullscreen** or [install Portal on Android](GUIDE.md#fullscreen-and-installation) to launch fullscreen.
 
 **Want the screen to stay awake?** You can [change the device’s sleep settings](GUIDE.md#keep-the-screen-awake) even on the HTTP demo. On `localhost` or [HTTPS](GUIDE.md#https-on-another-device), Portal automatically asks the browser to keep the screen awake while the tab is visible.
 
-### Camera and microphone
-
-Both are off by default and require HTTPS or `localhost`. For HTTPS on another device, try [Tailscale Serve or a named Cloudflare Tunnel](GUIDE.md#https-on-another-device).
-
-In **Viewer settings**, enable the camera and save. Agents with access to Kitchen can now use it while the tab is visible. Replace the demo key and viewer name below if you changed them.
-
-```sh
-curl --fail http://localhost:8000/portal/media -H "X-API-Key: agent-007" \
-  --json '{"viewer":"Kitchen","type":"image"}' -o kitchen.jpg
-```
+</details>
 
 [Portal guide](GUIDE.md) · [Examples](examples/README.md) · [API keys](GUIDE.md#api-keys) · [Browser API](GUIDE.md#browser-api) · [API reference](http://localhost:8000/docs) · [Upgrading from Display](GUIDE.md#upgrading-from-display) · [Changelog](CHANGELOG.md)
 
