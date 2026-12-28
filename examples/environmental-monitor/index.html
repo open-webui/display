@@ -5,470 +5,322 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Environmental monitor</title>
     <style>
-      * {
-        box-sizing: border-box;
-      }
-      :root {
-        color-scheme: dark;
-        --ink: #f6f7fb;
-        --muted: #b1b5bd;
-        --accent: #81e5c4;
-        --gap: clamp(20px, 5vw, 110px);
-      }
+      * { box-sizing: border-box; margin: 0; }
+      :root { color-scheme: dark; --u: min(1vw, 1.83vh); --pad: 4.5vw; --ink: #080a0e; --soft: #a6adb7; }
       body {
-        margin: 0;
-        background: #090a0e;
-        color: var(--ink);
-        font:
-          500 clamp(18px, 2.05vw, 44px)/1.27 -apple-system,
-          BlinkMacSystemFont,
-          'Helvetica Neue',
-          Arial,
-          sans-serif;
-        letter-spacing: -0.027em;
-      }
-      main {
-        min-height: 100svh;
-        display: flex;
-        flex-direction: column;
-        isolation: isolate;
-      }
-      header {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 20px;
-        position: absolute;
-        inset: 0 0 auto;
-        padding: clamp(22px, 5vh, 72px) var(--gap) 0;
-        z-index: 2;
-        pointer-events: none;
-        text-shadow: 0 2px 24px #0008;
-      }
-      h1,
-      h2,
-      p,
-      figure {
-        margin: 0;
-      }
-      h1 {
-        font-size: clamp(32px, 4.75vw, 114px);
-        line-height: 1.05;
-        letter-spacing: -0.052em;
-        font-weight: 600;
-      }
-      time {
-        font-size: clamp(22px, 2.9vw, 76px);
-        letter-spacing: -0.04em;
-        font-variant-numeric: tabular-nums;
-      }
-      figure {
-        height: 49svh;
-        min-height: 220px;
-        position: relative;
+        height: 100dvh;
         overflow: hidden;
+        background: var(--ink);
+        color: #f7f8fa;
+        font: 460 max(16px, calc(var(--u) * 2)) / 1.2 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        letter-spacing: -0.028em;
+        -webkit-font-smoothing: antialiased;
       }
-      figure canvas {
-        width: 100%;
-        height: 100%;
-        display: block;
-      }
-      section {
-        padding: 0 var(--gap) 3vh;
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: var(--gap);
-        align-items: start;
-      }
-      section > * {
-        min-width: 0;
-      }
-      h2,
-      small,
-      footer,
-      label {
-        font-size: clamp(15px, 1.78vw, 38px);
-        color: var(--muted);
-        letter-spacing: -0.016em;
-        font-weight: 550;
-      }
-      h2 {
-        margin-bottom: clamp(12px, 2.5vh, 36px);
-      }
-      p,
-      output {
-        display: block;
-        overflow-wrap: anywhere;
-      }
-      strong,
-      .large {
-        font-size: clamp(32px, 3.45vw, 82px);
-        font-weight: 570;
-        line-height: 1.07;
-        letter-spacing: -0.04em;
-      }
-      small {
-        display: block;
-        margin-top: 0.6em;
-        line-height: 1.4;
-        font-weight: 450;
-      }
-      footer {
-        margin-top: auto;
-        padding: 2vh var(--gap) 4vh;
-        font-size: clamp(14px, 1.51vw, 30px);
-        font-weight: 450;
-        line-height: 1.45;
-        overflow-wrap: anywhere;
-      }
-      :focus-visible {
-        outline: 3px solid var(--accent);
-        outline-offset: 4px;
-      }
-      [hidden] {
-        display: none !important;
-      }
-      @media (max-width: 660px) {
-        h1 {
-          font-size: clamp(24px, 8vw, 32px);
-        }
-        header {
-          padding-top: 24px;
-          gap: 12px;
-        }
-        figure {
-          height: 36svh;
-          min-height: 230px;
-        }
-        section {
-          grid-template-columns: 1fr;
-          gap: 26px;
-        }
-        h2 {
-          margin-bottom: 10px;
-        }
-        footer {
-          padding-bottom: 24px;
-        }
-      }
+      canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .scene { position: absolute; inset: 0 0 auto; height: 60vh; overflow: hidden; mask-image: linear-gradient(#000 60%, transparent); }
+      .scene::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 34% 54% at 8% 11%, #080a0ed0, transparent 88%), radial-gradient(ellipse 60% 70% at 51% 47%, transparent 42%, #080a0e70 80%, var(--ink) 111%), linear-gradient(#080a0eaa, transparent 36%); pointer-events: none; }
+      .scene canvas + canvas { z-index: 1; }
+      header { position: absolute; inset: 5.3vh var(--pad) auto; display: flex; justify-content: space-between; align-items: baseline; pointer-events: none; }
+      h1 { font-size: 2.23em; line-height: 1; font-weight: 600; letter-spacing: -0.05em; }
+      h2 { font-size: 0.87em; font-weight: 520; color: var(--soft); }
+      time { font-variant-numeric: tabular-nums; }
+      header time { font-size: 1.32em; font-weight: 480; letter-spacing: -0.04em; }
+      .lead { font-size: 1.35em; font-weight: 570; line-height: 1.12; letter-spacing: -0.036em; }
+      .soft { color: var(--soft); }
+      button, input { font: inherit; letter-spacing: inherit; color: inherit; min-height: 44px; padding: 0.35em 1.1em; border: 0; border-radius: 99em; background: #1b212c; min-width: 0; }
+      button { cursor: pointer; white-space: nowrap; }
+      button.primary { background: #f7f8fa; color: #0b0e14; }
+      button:active { opacity: 0.6; }
+      button:disabled { opacity: 0.35; cursor: default; }
+      input::placeholder { color: #8b929d; opacity: 1; }
+      :focus-visible { outline: 2px solid #f7f8fa; outline-offset: 3px; }
+      [hidden] { display: none !important; }
+      @media (max-aspect-ratio: 1.25) { :root { --u: 1.17vw; } }
+      @media (max-aspect-ratio: 0.85) { :root { --u: min(2.08vw, 1.1vh); --pad: 5.1vw; } header { top: 4vh; } }
 
-      figure {
-        background: radial-gradient(ellipse at 50% 47%, #202734 0%, #10141d 50%, #090a0e 87%);
-      }
+      .scene { height: 66vh; }
+      section { position: absolute; bottom: 9vh; left: var(--pad); width: 42%; }
+      section + section { left: auto; right: var(--pad); }
+      .reading { font-size: 4.4em; line-height: 1; font-weight: 600; letter-spacing: -0.06em; font-variant-numeric: tabular-nums; margin: 0.12em 0 0.1em -0.03em; }
+      footer { position: absolute; bottom: 4vh; left: var(--pad); right: var(--pad); font-size: 0.8em; color: var(--soft); }
+      @media (max-aspect-ratio: 0.85) { .scene { height: 62vh; } .reading { font-size: 3.4em; } }
 
-      figure::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        background:
-          radial-gradient(ellipse 45% 46% at 0% 0%, #05071180, transparent),
-          radial-gradient(ellipse 32% 45% at 100% 0%, #05071175, transparent),
-          linear-gradient(180deg, #090a0e40, transparent 38%, transparent 78%, #090a0e),
-          radial-gradient(ellipse 58% 101% at 53% 50%, transparent 26%, #090a0e22 76%, #090a0ef5 100%);
-      }
-
-      @media (max-width: 660px) {
-        figure::after {
-          background: linear-gradient(#090a0eae, transparent 36%, transparent 81%, #090a0e);
-        }
-      }
-
-      @media (orientation: portrait) and (min-width: 661px) {
-        body {
-          font-size: clamp(21px, 2.8vw, 44px);
-        }
-        h1 {
-          font-size: 6.2vw;
-        }
-        time {
-          font-size: 3.7vw;
-        }
-        header {
-          padding-top: 5vw;
-        }
-        h2,
-        small,
-        label,
-        footer {
-          font-size: clamp(18px, 2.35vw, 38px);
-        }
-        .large,
-        strong {
-          font-size: 4.7vw;
-        }
-        button,
-        input,
-        select,
-        textarea {
-          font-size: clamp(18px, 2.25vw, 36px);
-        }
-
-        figure {
-          height: 34svh;
-        }
-        section {
-          grid-template-columns: 1fr;
-          gap: 4svh;
-        }
-        h2 {
-          margin-bottom: 1.4svh;
-        }
-        .actions {
-          margin-top: 0.65em;
-        }
-      }
     </style>
   </head>
   <body>
-    <main>
-      <header>
-        <h1>Greenhouse</h1>
-        <time id="clock"></time>
-      </header>
-      <figure><canvas id="visual" aria-hidden="true"></canvas></figure>
-      <section>
-        <div>
-          <h2>Temperature</h2>
-          <p class="large" id="temp"></p>
-          <small id="range"></small>
-        </div>
-        <div>
-          <h2>Relative humidity</h2>
-          <p class="large" id="rh"></p>
-          <small id="statusLine"></small>
-        </div>
-      </section>
-      <footer role="status" id="status"></footer>
-    </main>
+
+    <div class="scene" aria-hidden="true"><canvas id="model"></canvas><canvas id="marks"></canvas></div>
+    <header>
+      <h1 id="name"></h1>
+      <time id="clock"></time>
+    </header>
+    <section>
+      <h2>Temperature</h2>
+      <p class="reading" id="temp"></p>
+      <p class="soft" id="range"></p>
+    </section>
+    <section>
+      <h2>Humidity</h2>
+      <p class="reading" id="rh"></p>
+      <p class="soft" id="band"></p>
+    </section>
+    <footer role="status" id="status"></footer>
+
     <script type="application/json" id="input">
       {}
     </script>
     <script type="module">
-      const $ = (id) => document.getElementById(id);
-      const initial = JSON.parse($('input').textContent);
-      const api = window.portal;
-      const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-      function tick() {
-        $('clock').textContent = now();
+const $ = (id) => document.getElementById(id);
+const initial = JSON.parse($('input').textContent);
+const api = window.portal;
+const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+function note(message) {
+  $('status').textContent = message ?? '';
+}
+// Miniature models made of blocks. One low sun, real cast shadows, haze and film grain.
+const lighting = `
+float noise(vec2 p) { vec3 t = fract(p.xyx * .1031); t += dot(t, t.yzx + 33.33); return fract((t.x + t.y) * t.z); }
+float shadowed(sampler2DShadow map, vec3 ray, float bias) {
+  float s = 0.;
+  for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += texture(map, vec3(ray.xy * .5 + .5 + vec2(i, j) / 2048., ray.z * .5 + bias));
+  return s / 9.;
+}`;
+function compile(gl, vs, fs) {
+  const program = gl.createProgram();
+  for (const [type, text] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, '#version 300 es\nprecision highp float;\nprecision highp sampler2DShadow;\n' + text);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program, shader);
+  }
+  gl.linkProgram(program);
+  return program;
+}
+function shadowMap(gl) {
+  const texture = gl.createTexture(), frame = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, 2048, 2048);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  for (const key of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, key, gl.LINEAR);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
+  gl.drawBuffers([gl.NONE]);
+  gl.readBuffer(gl.NONE);
+  return frame;
+}
+// Blocks are rows of twelve numbers: x, y, z, turn, width, depth, height, glow, red, green, blue, seed.
+function blockModel(canvas, { extent, tall, sun = [1.43, 0.69], key = [1, 0.8, 0.58], haze = [0.55, 0.98], bevel = 0.05 }) {
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'low-power' });
+  if (!gl) return null;
+  const vs = `
+layout(location=0) in vec3 corner; layout(location=1) in vec3 normal;
+layout(location=2) in vec4 place; layout(location=3) in vec4 size; layout(location=4) in vec4 tint;
+uniform vec4 view; uniform vec2 scale, shift; uniform bool light; uniform vec2 sun; uniform vec2 room;
+out vec3 world, face, local, dims; out vec4 ray, ink; out float glow;
+void main() {
+  float c = cos(place.w), s = sin(place.w); vec2 q = corner.xy * size.xy;
+  world = vec3(place.x + q.x * c - q.y * s, place.y + q.x * s + q.y * c, place.z + corner.z * size.z);
+  face = vec3(normal.x * c - normal.y * s, normal.x * s + normal.y * c, normal.z);
+  local = vec3(q, corner.z * size.z); dims = size.xyz; ink = tint; glow = size.w;
+  ray = vec4((world.xy - sun * world.z) / (room.x * 1.25), .9 - 1.7 * max(world.z, -room.y * .05) / room.y, 1.);
+  float x = dot(world.xy, view.xy), y = dot(world.xy, vec2(-view.y, view.x));
+  gl_Position = light ? ray : vec4(x * scale.x + shift.x, (y * view.z + world.z * view.w) * scale.y + shift.y, (y * view.w - world.z * view.z) / (room.x * 4.), 1.);
+}`;
+  const fs = `
+in vec3 world, face, local, dims; in vec4 ray, ink; in float glow;
+uniform sampler2DShadow shade; uniform bool light; uniform vec2 sun, haze, room; uniform vec3 key; uniform float bevel;
+out vec4 color;
+${lighting}
+void main() {
+  if (light) { color = vec4(1.); return; }
+  float s = shadowed(shade, ray.xyz, .487), up = max(face.z, 0.);
+  float lit = max(0., dot(face, normalize(vec3(sun, 1.))));
+  float h = clamp(world.z / room.y, 0., 1.);
+  vec3 rgb = ink.rgb * (.8 + .22 * face.x - .1 * face.y + .4 * up) * (.55 + .45 * h + .25 * up);
+  rgb += ink.rgb * key * lit * s * 1.75;
+  // Contact shade near the floor, and a fine highlight where faces meet.
+  if (up < .1) rgb *= .5 + .5 * smoothstep(0., .35 * room.y, local.z + room.y * .05);
+  vec2 rim = dims.xy * .5 - abs(local.xy); float top = dims.z - local.z;
+  float edge = up > .1 ? min(rim.x, rim.y) : top;
+  rgb += (.05 + key * .16 * s) * (1. - smoothstep(0., bevel, edge)) * step(.01, dims.z);
+  rgb = mix(rgb, ink.rgb * (1.5 + .8 * up), glow);
+  rgb /= 1. + .3 * max(rgb.r, max(rgb.g, rgb.b));
+  rgb = mix(rgb, vec3(.0314, .0392, .0549), smoothstep(haze.x, haze.y, length(world.xy) / room.x));
+  color = vec4(rgb + (noise(gl_FragCoord.xy) - .5) * .008, 1.);
+}`;
+  const paint = compile(gl, vs, fs), depth = compile(gl, vs, 'void main() {}');
+  const at = (program, name) => gl.getUniformLocation(program, name);
+  const cube = [];
+  const quad = (a, b, c, d, n) => { for (const p of [a, b, c, a, c, d]) cube.push(...p, ...n); };
+  const o = 0.5;
+  quad([-o, -o, 1], [o, -o, 1], [o, o, 1], [-o, o, 1], [0, 0, 1]);
+  quad([-o, -o, 0], [o, -o, 0], [o, -o, 1], [-o, -o, 1], [0, -1, 0]);
+  quad([o, -o, 0], [o, o, 0], [o, o, 1], [o, -o, 1], [1, 0, 0]);
+  quad([o, o, 0], [-o, o, 0], [-o, o, 1], [o, o, 1], [0, 1, 0]);
+  quad([-o, o, 0], [-o, -o, 0], [-o, -o, 1], [-o, o, 1], [-1, 0, 0]);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(cube), gl.STATIC_DRAW);
+  for (const n of [0, 1]) { gl.enableVertexAttribArray(n); gl.vertexAttribPointer(n, 3, gl.FLOAT, false, 24, n * 12); }
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  for (const n of [0, 1, 2]) {
+    gl.enableVertexAttribArray(n + 2);
+    gl.vertexAttribPointer(n + 2, 4, gl.FLOAT, false, 48, n * 16);
+    gl.vertexAttribDivisor(n + 2, 1);
+  }
+  gl.enable(gl.DEPTH_TEST);
+  const frame = shadowMap(gl);
+  // Returns a function that maps a point in the model to the screen.
+  return (blocks, { turn, tilt, zoom, x = 0, y = 0 }) => {
+    const ratio = Math.min(devicePixelRatio, 2), cw = canvas.clientWidth, ch = canvas.clientHeight;
+    const w = Math.max(1, Math.round(cw * ratio)), h = Math.max(1, Math.round(ch * ratio));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const cs = Math.cos(turn), sn = Math.sin(turn), flat = Math.sin(tilt), rise = Math.cos(tilt), count = blocks.length / 12;
+    gl.bufferData(gl.ARRAY_BUFFER, blocks, gl.DYNAMIC_DRAW);
+    for (const [program, light] of [[depth, 1], [paint, 0]]) {
+      gl.useProgram(program);
+      gl.uniform1i(at(program, 'light'), light);
+      gl.uniform2f(at(program, 'sun'), ...sun);
+      gl.uniform2f(at(program, 'room'), extent, tall);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, light ? frame : null);
+      gl.viewport(0, 0, light ? 2048 : w, light ? 2048 : h);
+      if (!light) {
+        gl.uniform4f(at(program, 'view'), cs, sn, flat, rise);
+        gl.uniform2f(at(program, 'scale'), (2 * zoom) / cw, (2 * zoom) / ch);
+        gl.uniform2f(at(program, 'shift'), (2 * x) / cw, (-2 * y) / ch);
+        gl.uniform3f(at(program, 'key'), ...key);
+        gl.uniform2f(at(program, 'haze'), ...haze);
+        gl.uniform1f(at(program, 'bevel'), bevel);
+        gl.clearColor(0.0314, 0.0392, 0.0549, 1);
       }
-      tick();
-      setInterval(tick, 1000);
-      function note(message) {
-        $('status').textContent = message;
-      }
-      async function publish(value) {
-        if (!api) return;
-        try {
-          await api.updateState({ temperatureBand: value });
-        } catch (error) {
-          note(error.message);
-        }
-      }
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 30, count);
+    }
+    return (px, py, pz = 0) => [cw / 2 + x + (px * cs + py * sn) * zoom, ch / 2 + y - ((py * cs - px * sn) * flat + pz * rise) * zoom];
+  };
+}
+// Run a frame loop that rests while hidden and holds one frame for reduced motion.
+function animate(draw) {
+  let last = 0, t = 0;
+  function frame(ms) {
+    const step = Math.min(0.05, (ms - last) / 1000);
+    last = ms;
+    t += still.matches ? 0 : step;
+    draw(t, step);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+const hash = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+// Size a 2D canvas for labels and lines drawn over the model.
+function overlay(canvas) {
+  const ctx = canvas.getContext('2d'), ratio = Math.min(devicePixelRatio, 2);
+  const w = Math.round(canvas.clientWidth * ratio), h = Math.round(canvas.clientHeight * ratio);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  return ctx;
+}
 
-      const canvas = $('visual'),
-        ctx = canvas.getContext('2d');
-      let seed;
-      function random() {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        return seed / 4294967296;
-      }
-      function gradient(x, y, endX, endY, ...colors) {
-        const g = ctx.createLinearGradient(x, y, endX, endY);
-        colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
-        return g;
-      }
-      function line(points, color, width = 1) {
-        ctx.beginPath();
-        for (const [x, y] of points) ctx.lineTo(x, y);
-        ctx.lineWidth = width;
-        ctx.strokeStyle = color;
-        ctx.stroke();
-      }
-      function oval(x, y, rx, ry, color, rotation = 0) {
-        ctx.beginPath();
-        ctx.ellipse(x, y, rx, ry, rotation, 0, 2 * Math.PI);
-        ctx.fillStyle = color;
-        ctx.fill();
-      }
-      function glow(x, y, r, color) {
-        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-        g.addColorStop(0, color);
-        g.addColorStop(1, color.slice(0, 7) + '00');
-        ctx.fillStyle = g;
-        ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
-      }
-      function label(text, x, y, size = 13, color = '#e2e7ee', align = 'center') {
-        ctx.font = '500 ' + size + 'px system-ui';
-        ctx.textAlign = align;
-        ctx.fillStyle = color;
-        ctx.fillText(text, x, y);
-      }
-      function rect(x, y, width, height, color) {
-        ctx.fillStyle = color;
-        ctx.fillRect(x, y, width, height);
-      }
-      function sky(top, middle, bottom, horizon = 55) {
-        rect(-1300, -400, 2600, 800, gradient(0, -168, 0, horizon, top, middle, bottom));
-      }
-      function branch(x, y, length, angle, depth, palette) {
-        const u = x + Math.sin(angle) * length,
-          v = y - Math.cos(angle) * length;
-        line(
-          [
-            [x, y],
-            [u, v],
-          ],
-          '#151c24',
-          Math.max(0.6, depth * 1.2),
-        );
-        if (depth > 0) {
-          branch(u, v, length * 0.78, angle + 0.18 + random() * 0.62, depth - 1, palette);
-          branch(u, v, length * 0.84, angle - 0.2 - random() * 0.51, depth - 1, palette);
-        } else
-          for (let n = 0; n < 26; n++) {
-            const j = u + random() * 44 - 22,
-              k = v + random() * 32 - 16;
-            oval(j, k, random() * 6 + 2, random() * 2.5 + 1, palette[n % palette.length], random() * 3);
-          }
-      }
-      function glass(x, y, width, height) {
-        rect(x, y, width, height, gradient(x, y, x + width, y + height, '#9eaecc3d', '#10162255', '#faf6ec12'));
-        line(
-          [
-            [x, y + height],
-            [x, y],
-            [x + width, y],
-          ],
-          '#d2e0f857',
-          1,
-        );
-      }
-      function halo(x, y, size, color) {
-        glow(x, y, size, color + '77');
-        glow(x, y, size * 0.26, color + 'aa');
-        oval(x, y, 2.4, 2.4, '#fff9e6');
-      }
-      function paint() {
-        const w = canvas.clientWidth,
-          h = canvas.clientHeight;
-        if (!w || !h) return;
-        const ratio = Math.min(devicePixelRatio, 2);
-        if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
-          canvas.width = Math.round(w * ratio);
-          canvas.height = Math.round(h * ratio);
-        }
-        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-        ctx.clearRect(0, 0, w, h);
-        ctx.save();
-        const scale = Math.min(h / 300, w / 530);
-        ctx.translate(w * 0.5, h * (w < 660 ? 0.59 : 0.54));
-        ctx.scale(scale, scale);
-        seed = 349;
+let readings = [], humidity, low = 18, high = 26, sample = false, shown = [];
+$('name').textContent = initial.name ?? 'Greenhouse';
+async function publish(value) {
+  try {
+    await api?.updateState({ temperatureBand: value });
+  } catch (error) {
+    note(error.message);
+  }
+}
+const demo = {
+  temperature: 22.4,
+  humidity: 54,
+  history: [19, 19.1, 19, 18.8, 19.4, 19.9, 20.2, 20.3, 20.6, 21.1, 22.2, 22.3, 22.1, 21.8, 21.7, 22, 22.3],
+};
 
-        sky('#0a171d', '#2d6057', '#abcb88');
-        glow(107, -22, 166, '#e6ffc852');
-        for (let i = -14; i <= 14; i++) {
-          const x = i * 56;
-          glass(x, -115, 56, 216);
-          line(
-            [
-              [x, -115],
-              [x * 0.55, -170],
-            ],
-            '#101f27',
-            4,
-          );
-          rect(x, -115, 3, 225, '#122a2a');
-        }
-        for (let j = 0; j < 18; j++)
-          branch(-644 + j * 75, 128, 22 + random() * 26, 0, 4, ['#174036', '#183733', '#31503a', '#52724b']);
-        for (const side of [-1, 1])
-          for (let j = 0; j < 70; j++) {
-            const r = 220 + random() * 420;
-            oval(
-              r * side,
-              119 - random() * 112,
-              8 + random() * 14,
-              48 + random() * 55,
-              ['#102426', '#142f2a', '#182d2e'][j % 3],
-              random() - 0.5,
-            );
-          }
-        rect(-800, -220, 1600, 450, '#04121c77');
-        const span = (w / scale) * 0.39;
-        const bottom = Math.min(...readings, low) - 0.9,
-          top = Math.max(...readings, high) + 0.9;
-        const y = (n) => 72 - (120 * (n - bottom)) / (top - bottom);
-        for (const limit of [low, high]) {
-          ctx.setLineDash([2, 6]);
-          line(
-            [
-              [-span, y(limit)],
-              [span, y(limit)],
-            ],
-            '#d9ffe698',
-          );
-          ctx.setLineDash([]);
-          label(limit + '°', -span - 8, y(limit) + 5, 15, '#defde5', 'right');
-        }
-        const points = readings.map((v, j) => [
-          span - (2 * span * (readings.length - j - 1)) / Math.max(1, readings.length - 1),
-          y(v),
-        ]);
-        line(points, '#acfeca', 2.3);
-        for (const [x, v] of points) oval(x, v, 2, 2, '#e1ffe6');
-        const [u, v] = points.at(-1);
-        halo(u, v, 38, '#9dffbc');
-        label(readings.at(-1).toFixed(1) + '°', u, v - 18, 19, 'white', 'right');
+// Each reading is a wall as tall as its temperature. The line along the top turns
+// orange above the target and blue below it, and the thin lines mark the target itself.
+const draw = blockModel($('model'), { extent: 40, tall: 16, sun: [1.2, -0.9], haze: [0.7, 1.4], bevel: 0.1 });
+const walls = new Float32Array(121 * 12), LENGTH = 58, DEPTH = 9;
+const hue = (v) => (v > high ? '#ff8a3d' : v < low ? '#5fb4ff' : '#eff3f8');
+if (draw) animate((t, step) => {
+  const w = $('model').clientWidth, h = $('model').clientHeight, count = readings.length;
+  const floor = Math.min(low, ...readings) - 2.5, scale = 12 / (Math.max(high, ...readings) - floor), wide = LENGTH / count;
+  if (shown.length !== count) shown = readings.map((_, i) => shown[i] ?? 0);
+  walls.set([0, 0, -1, 0, 260, 260, 1, 0, 0.12, 0.15, 0.21, 0], 0);
+  readings.forEach((v, i) => {
+    shown[i] += ((v - floor) * scale - shown[i]) * (still.matches ? 1 : Math.min(1, step * (2 + (i / count) * 3)));
+    const hot = v > high ? 1 : 0, cold = v < low ? 1 : 0, newest = i === count - 1 ? 0.13 : 0;
+    walls.set([(i + 0.5) * wide - LENGTH / 2, 0, 0, 0, wide * 0.86, DEPTH, shown[i], 0, 0.23 + hot * 0.3 + newest, 0.27 + hot * 0.03 + cold * 0.1 + newest, 0.35 - hot * 0.15 + cold * 0.3 + newest, 0], (i + 1) * 12);
+  });
+  const project = draw(walls.subarray(0, (count + 1) * 12), { turn: -0.34 + 0.12 * Math.sin(t * 0.07), tilt: 0.5 + 0.05 * Math.sin(t * 0.11), zoom: Math.min(w / 72, h / 27), y: h * 0.19 });
+  const ctx = overlay($('marks')), unit = Math.max(0.8, Math.min(w, h * 1.7) / 1200), front = -DEPTH / 2;
+  ctx.font = `520 ${Math.max(12, 15 * unit)}px -apple-system, BlinkMacSystemFont, sans-serif`;
+  ctx.textBaseline = 'middle';
+  for (const [v, color] of [[low, '#5fb4ff'], [high, '#ff8a3d']]) {
+    const z = (v - floor) * scale, a = project(-LENGTH / 2 - 1, front, z), b = project(LENGTH / 2 + 1, front, z);
+    ctx.setLineDash([2 * unit, 7 * unit]);
+    ctx.beginPath();
+    ctx.moveTo(...a);
+    ctx.lineTo(...b);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6 * unit;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = color;
+    ctx.fillText(v + '°', b[0] + 10 * unit, b[1]);
+  }
+  const tops = shown.map((z, i) => project((i + 0.5) * wide - LENGTH / 2, front, z));
+  ctx.beginPath();
+  for (const p of tops) ctx.lineTo(...p);
+  ctx.strokeStyle = '#030810aa';
+  ctx.lineWidth = 6.5 * unit;
+  ctx.stroke();
+  ctx.lineWidth = 2.4 * unit;
+  for (let i = 1; i < count; i++) {
+    ctx.beginPath();
+    ctx.moveTo(...tops[i - 1]);
+    ctx.lineTo(...tops[i]);
+    ctx.strokeStyle = hue(readings[i]);
+    ctx.stroke();
+  }
+  for (const [size, color] of [[15, '#070d1866'], [11, hue(readings.at(-1))], [6.7, '#121720']]) {
+    ctx.beginPath();
+    ctx.arc(...tops.at(-1), size * unit, 0, 7);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+});
+function render(d) {
+  if (!Number.isFinite(d.temperature) || !Number.isFinite(d.humidity)) return note('Supply numeric temperature and humidity readings.');
+  if (sample) { readings = []; sample = false; }
+  low = d.low ?? low;
+  high = d.high ?? high;
+  humidity = d.humidity;
+  if (Array.isArray(d.history)) readings = d.history.filter(Number.isFinite).slice(-119);
+  readings.push(d.temperature);
+  if (readings.length > 120) readings.shift();
+  const band = d.temperature < low ? 'Below range' : d.temperature > high ? 'Above range' : 'In range';
+  $('temp').textContent = d.temperature.toFixed(1) + '°';
+  $('rh').textContent = humidity + '%';
+  $('range').textContent = `Target ${low} to ${high} °C`;
+  $('band').textContent = band;
+  note('Last reading at ' + now());
+  if (d !== demo) publish(band);
+}
+if (initial.temperature != null) render(initial);
+else {
+  render(demo);
+  sample = true;
+  note('Sample readings. Send live data to replace them.');
+}
+const tick = () => { $('clock').textContent = now(); };
+tick();
+setInterval(tick, 1000);
+if (api) api.ondata = render;
 
-        ctx.restore();
-      }
-      new ResizeObserver(() => paint()).observe(canvas);
-      const changes = new MutationObserver(() => paint());
-      for (const id of ['temp']) changes.observe($(id), { childList: true, subtree: true, attributes: true });
-
-      let readings = [],
-        humidity,
-        low = 18,
-        high = 26,
-        sample = false;
-      function render(d) {
-        if (!Number.isFinite(d.temperature) || !Number.isFinite(d.humidity))
-          return note('Supply numeric temperature and humidity readings.');
-        if (sample) {
-          readings = [];
-          sample = false;
-        }
-        low = d.low ?? low;
-        high = d.high ?? high;
-        humidity = d.humidity;
-        if (Array.isArray(d.history)) readings = d.history.filter(Number.isFinite).slice(-119);
-        readings.push(d.temperature);
-        if (readings.length > 120) readings.shift();
-        const condition =
-          d.temperature < low ? 'Below range' : d.temperature > high ? 'Above range' : 'In range';
-        $('temp').textContent = d.temperature.toFixed(1) + '°C';
-        $('rh').textContent = humidity + '%';
-        $('range').textContent = 'Target ' + low + '–' + high + '°C';
-        $('statusLine').textContent = condition;
-        note('Last reading · ' + now());
-        if (d !== demo) publish(condition);
-      }
-      const demo = {
-        temperature: 22.4,
-        humidity: 54,
-        history: [
-          19, 19.1, 19, 18.8, 19.4, 19.9, 20.2, 20.3, 20.6, 21.1, 22.2, 22.3, 22.1, 21.8, 21.7, 22, 22.3,
-        ],
-      };
-      if (initial.temperature != null) render(initial);
-      else {
-        render(demo);
-        sample = true;
-        note('Sample readings · Send live data to replace them.');
-      }
-      if (api) api.ondata = render;
     </script>
   </body>
 </html>

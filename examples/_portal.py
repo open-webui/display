@@ -83,9 +83,7 @@ def run(
             "--watch", action="store_true", help="Print new changes as JSON lines"
         )
     args = parser.parse_args()
-    watching = getattr(args, "watch", False) or (
-        respond is not None and len(args.viewers) > 1
-    )
+    watching = getattr(args, "watch", False)
     targets = []
     for name in args.viewers:
         viewers = request("/portal", viewer=name)["viewers"]
@@ -105,12 +103,10 @@ def run(
     if watching:
         cursor = request("/portal/events", **filters)["last_event_id"]
     screens = {}
-    for index, target in enumerate(targets):
+    for target in targets:
         page = html
         if input_tag in html:
             data = dict(args.data)
-            if multi and not overlay:
-                data["audience"] = index > 0
             # Escape '<' so input cannot terminate the script element.
             initial = json.dumps(data, allow_nan=False).replace("<", "\\u003c")
             before, _, after = html.partition(input_tag)

@@ -5,527 +5,343 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Bedside clock</title>
     <style>
-      * {
-        box-sizing: border-box;
-      }
-      :root {
-        color-scheme: dark;
-        --ink: #f6f7fb;
-        --muted: #b1b5bd;
-        --accent: #9ac9ff;
-        --gap: clamp(20px, 5vw, 110px);
-      }
+      * { box-sizing: border-box; margin: 0; }
+      :root { color-scheme: dark; --u: min(1vw, 1.83vh); --pad: 4.5vw; --ink: #080a0e; --soft: #a6adb7; }
       body {
-        margin: 0;
-        background: #090a0e;
-        color: var(--ink);
-        font:
-          500 clamp(18px, 2.05vw, 44px)/1.27 -apple-system,
-          BlinkMacSystemFont,
-          'Helvetica Neue',
-          Arial,
-          sans-serif;
-        letter-spacing: -0.027em;
-      }
-      main {
-        min-height: 100svh;
-        display: flex;
-        flex-direction: column;
-        isolation: isolate;
-      }
-      header {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 20px;
-        position: absolute;
-        inset: 0 0 auto;
-        padding: clamp(22px, 5vh, 72px) var(--gap) 0;
-        z-index: 2;
-        pointer-events: none;
-        text-shadow: 0 2px 24px #0008;
-      }
-      h1,
-      h2,
-      p,
-      figure {
-        margin: 0;
-      }
-      h1 {
-        font-size: clamp(32px, 4.75vw, 114px);
-        line-height: 1.05;
-        letter-spacing: -0.052em;
-        font-weight: 600;
-      }
-      time {
-        font-size: clamp(22px, 2.9vw, 76px);
-        letter-spacing: -0.04em;
-        font-variant-numeric: tabular-nums;
-      }
-      figure {
-        height: 49svh;
-        min-height: 220px;
-        position: relative;
+        height: 100dvh;
         overflow: hidden;
-      }
-      figure canvas {
-        width: 100%;
-        height: 100%;
-        display: block;
-      }
-      section {
-        padding: 0 var(--gap) 3vh;
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: var(--gap);
-        align-items: start;
-      }
-      section > * {
-        min-width: 0;
-      }
-      h2,
-      small,
-      footer,
-      label {
-        font-size: clamp(15px, 1.78vw, 38px);
-        color: var(--muted);
-        letter-spacing: -0.016em;
-        font-weight: 550;
-      }
-      h2 {
-        margin-bottom: clamp(12px, 2.5vh, 36px);
-      }
-      p,
-      output {
-        display: block;
-        overflow-wrap: anywhere;
-      }
-      strong,
-      .large {
-        font-size: clamp(32px, 3.45vw, 82px);
-        font-weight: 570;
-        line-height: 1.07;
-        letter-spacing: -0.04em;
-      }
-      small {
-        display: block;
-        margin-top: 0.6em;
-        line-height: 1.4;
-        font-weight: 450;
-      }
-      footer {
-        margin-top: auto;
-        padding: 2vh var(--gap) 4vh;
-        font-size: clamp(14px, 1.51vw, 30px);
-        font-weight: 450;
-        line-height: 1.45;
-        overflow-wrap: anywhere;
-      }
-      .actions {
-        display: flex;
-        align-items: center;
-        gap: 0.5em;
-        flex-wrap: wrap;
-        margin-top: 1em;
-      }
-      button,
-      input,
-      textarea,
-      select {
-        font: inherit;
-        letter-spacing: inherit;
-        color: inherit;
-        border: 0;
-        min-width: 0;
-        max-width: 100%;
-        background: #ffffff12;
-        font-size: clamp(16px, 1.56vw, 34px);
-        border-radius: 0.8em;
-        padding: 0.64em 1.1em;
-      }
-      button {
-        cursor: pointer;
-        display: inline-flex;
-        min-height: 44px;
-        align-items: center;
-        justify-content: center;
-        gap: 0.45em;
-        border-radius: 999px;
-        font-weight: 550;
-        transition:
-          background 0.2s,
-          transform 0.15s;
-      }
-      button:hover {
-        background: #ffffff24;
-      }
-      button:active {
-        transform: scale(0.97);
-      }
-      button.primary {
         background: var(--ink);
-        color: #0d1017;
+        color: #f7f8fa;
+        font: 460 max(16px, calc(var(--u) * 2)) / 1.2 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        letter-spacing: -0.028em;
+        -webkit-font-smoothing: antialiased;
       }
-      button.primary:hover {
-        background: var(--accent);
-      }
-      button:disabled {
-        opacity: 0.4;
-        cursor: default;
-      }
-      input,
-      textarea {
-        width: 100%;
-        margin-top: 0.35em;
-      }
-      input::placeholder,
-      textarea::placeholder {
-        color: #9a9ca5;
-      }
-      input[type='range'],
-      input[type='checkbox'] {
-        accent-color: var(--accent);
-      }
-      input[type='checkbox'] {
-        width: 1.2em;
-        height: 1.2em;
-        margin: 0 0.6em 0 0;
-        vertical-align: middle;
-      }
-      :focus-visible {
-        outline: 3px solid var(--accent);
-        outline-offset: 4px;
-      }
-      [hidden] {
-        display: none !important;
-      }
-      @media (max-width: 660px) {
-        h1 {
-          font-size: clamp(24px, 8vw, 32px);
-        }
-        header {
-          padding-top: 24px;
-          gap: 12px;
-        }
-        figure {
-          height: 36svh;
-          min-height: 230px;
-        }
-        section {
-          grid-template-columns: 1fr;
-          gap: 26px;
-        }
-        h2 {
-          margin-bottom: 10px;
-        }
-        footer {
-          padding-bottom: 24px;
-        }
-      }
-      header {
-        display: none;
-      }
-      figure {
-        height: 62svh;
-        display: grid;
-        place-items: center;
-      }
+      canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .scene { position: absolute; inset: 0 0 auto; height: 60vh; overflow: hidden; mask-image: linear-gradient(#000 60%, transparent); }
+      .scene::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 34% 54% at 8% 11%, #080a0ed0, transparent 88%), radial-gradient(ellipse 60% 70% at 51% 47%, transparent 42%, #080a0e70 80%, var(--ink) 111%), linear-gradient(#080a0eaa, transparent 36%); pointer-events: none; }
+      .scene canvas + canvas { z-index: 1; }
+      header { position: absolute; inset: 5.3vh var(--pad) auto; display: flex; justify-content: space-between; align-items: baseline; pointer-events: none; }
+      h1 { font-size: 2.23em; line-height: 1; font-weight: 600; letter-spacing: -0.05em; }
+      h2 { font-size: 0.87em; font-weight: 520; color: var(--soft); }
+      time { font-variant-numeric: tabular-nums; }
+      header time { font-size: 1.32em; font-weight: 480; letter-spacing: -0.04em; }
+      .lead { font-size: 1.35em; font-weight: 570; line-height: 1.12; letter-spacing: -0.036em; }
+      .soft { color: var(--soft); }
+      button, input { font: inherit; letter-spacing: inherit; color: inherit; min-height: 44px; padding: 0.35em 1.1em; border: 0; border-radius: 99em; background: #1b212c; min-width: 0; }
+      button { cursor: pointer; white-space: nowrap; }
+      button.primary { background: #f7f8fa; color: #0b0e14; }
+      button:active { opacity: 0.6; }
+      button:disabled { opacity: 0.35; cursor: default; }
+      input::placeholder { color: #8b929d; opacity: 1; }
+      :focus-visible { outline: 2px solid #f7f8fa; outline-offset: 3px; }
+      [hidden] { display: none !important; }
+      @media (max-aspect-ratio: 1.25) { :root { --u: 1.17vw; } }
+      @media (max-aspect-ratio: 0.85) { :root { --u: min(2.08vw, 1.1vh); --pad: 5.1vw; } header { top: 4vh; } }
 
-      .dim {
-        opacity: 0.25;
-      }
-      input {
-        width: auto;
-        margin: 0;
-      }
+      .scene { height: 78vh; }
+      body { transition: opacity 1s; }
+      body.dim { opacity: 0.3; }
+      footer { position: absolute; left: var(--pad); right: var(--pad); bottom: 7vh; display: flex; justify-content: space-between; align-items: flex-end; gap: 2em; }
+      #status { color: var(--soft); margin-top: 0.3em; }
+      .actions { display: flex; gap: 0.6em; }
+      @media (max-aspect-ratio: 0.85) { footer { display: block; } .actions { margin-top: 1.2em; } .actions > * { flex: 1; } }
 
-      figure {
-        background: radial-gradient(ellipse at 50% 47%, #202734 0%, #10141d 50%, #090a0e 87%);
-      }
-
-      figure::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        background:
-          linear-gradient(180deg, #090a0e40, transparent 38%, transparent 62%, #090a0e),
-          radial-gradient(ellipse 58% 101% at 53% 50%, transparent 26%, #090a0e75 76%, #090a0ef5 100%);
-      }
-
-      #big {
-        z-index: 1;
-      }
-      @media (max-width: 660px) {
-        figure::after {
-          background: linear-gradient(#090a0eae, transparent 36%, transparent 68%, #090a0e);
-        }
-      }
-
-      figure canvas {
-        position: absolute;
-        inset: 0;
-      }
-      #big {
-        position: relative;
-        font-size: min(24vw, 38vh);
-        font-variant-numeric: tabular-nums;
-        padding-right: 0.06em;
-        letter-spacing: -0.06em;
-        line-height: 1;
-        font-weight: 470;
-        text-shadow: 0 4px 36px #090a0ea3;
-        color: #ffedd2;
-      }
-      @media (max-width: 660px) {
-        figure {
-          height: 44svh;
-        }
-        #big {
-          font-size: 29vw;
-        }
-      }
-
-      @media (orientation: portrait) and (min-width: 661px) {
-        body {
-          font-size: clamp(21px, 2.8vw, 44px);
-        }
-        h1 {
-          font-size: 6.2vw;
-        }
-        time {
-          font-size: 3.7vw;
-        }
-        header {
-          padding-top: 5vw;
-        }
-        h2,
-        small,
-        label,
-        footer {
-          font-size: clamp(18px, 2.35vw, 38px);
-        }
-        .large,
-        strong {
-          font-size: 4.7vw;
-        }
-        button,
-        input,
-        select,
-        textarea {
-          font-size: clamp(18px, 2.25vw, 36px);
-        }
-      }
     </style>
   </head>
   <body>
-    <main>
-      <header>
-        <h1>Bedside</h1>
-        <time id="clock"></time>
-      </header>
-      <figure>
-        <canvas id="visual" aria-hidden="true"></canvas>
-        <div id="big"></div>
-      </figure>
-      <section>
-        <div>
-          <h2 id="date"></h2>
-          <p id="message"></p>
-        </div>
-        <div>
-          <h2>Alarm</h2>
-          <div class="actions">
-            <input aria-label="Alarm time" id="alarm" type="time" value="07:00" />
-            <button id="arm" class="primary">Set alarm</button>
-            <button id="dim">Dim</button>
-          </div>
-        </div>
-      </section>
-      <footer role="status" id="status">Keep this screen awake for the alarm to sound.</footer>
-    </main>
+
+    <div class="scene"><canvas id="city" role="img"></canvas></div>
+    <footer>
+      <div>
+        <p class="lead" id="message"></p>
+        <p id="status" role="status"></p>
+      </div>
+      <div class="actions">
+        <input aria-label="Alarm time" id="alarm" type="time" value="07:00" />
+        <button id="arm" class="primary">Set alarm</button>
+        <button id="dim">Dim</button>
+      </div>
+    </footer>
+
     <script type="application/json" id="input">
       {}
     </script>
     <script type="module">
-      const $ = (id) => document.getElementById(id);
-      const initial = JSON.parse($('input').textContent);
-      const api = window.portal;
-      const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-      function tick() {
-        $('clock').textContent = now();
+const $ = (id) => document.getElementById(id);
+const initial = JSON.parse($('input').textContent);
+const api = window.portal;
+const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+function note(message) {
+  $('status').textContent = message ?? '';
+}
+// Miniature models made of blocks. One low sun, real cast shadows, haze and film grain.
+const lighting = `
+float noise(vec2 p) { vec3 t = fract(p.xyx * .1031); t += dot(t, t.yzx + 33.33); return fract((t.x + t.y) * t.z); }
+float shadowed(sampler2DShadow map, vec3 ray, float bias) {
+  float s = 0.;
+  for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += texture(map, vec3(ray.xy * .5 + .5 + vec2(i, j) / 2048., ray.z * .5 + bias));
+  return s / 9.;
+}`;
+function compile(gl, vs, fs) {
+  const program = gl.createProgram();
+  for (const [type, text] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, '#version 300 es\nprecision highp float;\nprecision highp sampler2DShadow;\n' + text);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program, shader);
+  }
+  gl.linkProgram(program);
+  return program;
+}
+function shadowMap(gl) {
+  const texture = gl.createTexture(), frame = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, 2048, 2048);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  for (const key of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, key, gl.LINEAR);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
+  gl.drawBuffers([gl.NONE]);
+  gl.readBuffer(gl.NONE);
+  return frame;
+}
+// Blocks are rows of twelve numbers: x, y, z, turn, width, depth, height, glow, red, green, blue, seed.
+function blockModel(canvas, { extent, tall, sun = [1.43, 0.69], key = [1, 0.8, 0.58], haze = [0.55, 0.98], bevel = 0.05 }) {
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'low-power' });
+  if (!gl) return null;
+  const vs = `
+layout(location=0) in vec3 corner; layout(location=1) in vec3 normal;
+layout(location=2) in vec4 place; layout(location=3) in vec4 size; layout(location=4) in vec4 tint;
+uniform vec4 view; uniform vec2 scale, shift; uniform bool light; uniform vec2 sun; uniform vec2 room;
+out vec3 world, face, local, dims; out vec4 ray, ink; out float glow;
+void main() {
+  float c = cos(place.w), s = sin(place.w); vec2 q = corner.xy * size.xy;
+  world = vec3(place.x + q.x * c - q.y * s, place.y + q.x * s + q.y * c, place.z + corner.z * size.z);
+  face = vec3(normal.x * c - normal.y * s, normal.x * s + normal.y * c, normal.z);
+  local = vec3(q, corner.z * size.z); dims = size.xyz; ink = tint; glow = size.w;
+  ray = vec4((world.xy - sun * world.z) / (room.x * 1.25), .9 - 1.7 * max(world.z, -room.y * .05) / room.y, 1.);
+  float x = dot(world.xy, view.xy), y = dot(world.xy, vec2(-view.y, view.x));
+  gl_Position = light ? ray : vec4(x * scale.x + shift.x, (y * view.z + world.z * view.w) * scale.y + shift.y, (y * view.w - world.z * view.z) / (room.x * 4.), 1.);
+}`;
+  const fs = `
+in vec3 world, face, local, dims; in vec4 ray, ink; in float glow;
+uniform sampler2DShadow shade; uniform bool light; uniform vec2 sun, haze, room; uniform vec3 key; uniform float bevel;
+out vec4 color;
+${lighting}
+void main() {
+  if (light) { color = vec4(1.); return; }
+  float s = shadowed(shade, ray.xyz, .487), up = max(face.z, 0.);
+  float lit = max(0., dot(face, normalize(vec3(sun, 1.))));
+  float h = clamp(world.z / room.y, 0., 1.);
+  vec3 rgb = ink.rgb * (.8 + .22 * face.x - .1 * face.y + .4 * up) * (.55 + .45 * h + .25 * up);
+  rgb += ink.rgb * key * lit * s * 1.75;
+  // Contact shade near the floor, and a fine highlight where faces meet.
+  if (up < .1) rgb *= .5 + .5 * smoothstep(0., .35 * room.y, local.z + room.y * .05);
+  vec2 rim = dims.xy * .5 - abs(local.xy); float top = dims.z - local.z;
+  float edge = up > .1 ? min(rim.x, rim.y) : top;
+  rgb += (.05 + key * .16 * s) * (1. - smoothstep(0., bevel, edge)) * step(.01, dims.z);
+  rgb = mix(rgb, ink.rgb * (1.5 + .8 * up), glow);
+  rgb /= 1. + .3 * max(rgb.r, max(rgb.g, rgb.b));
+  rgb = mix(rgb, vec3(.0314, .0392, .0549), smoothstep(haze.x, haze.y, length(world.xy) / room.x));
+  color = vec4(rgb + (noise(gl_FragCoord.xy) - .5) * .008, 1.);
+}`;
+  const paint = compile(gl, vs, fs), depth = compile(gl, vs, 'void main() {}');
+  const at = (program, name) => gl.getUniformLocation(program, name);
+  const cube = [];
+  const quad = (a, b, c, d, n) => { for (const p of [a, b, c, a, c, d]) cube.push(...p, ...n); };
+  const o = 0.5;
+  quad([-o, -o, 1], [o, -o, 1], [o, o, 1], [-o, o, 1], [0, 0, 1]);
+  quad([-o, -o, 0], [o, -o, 0], [o, -o, 1], [-o, -o, 1], [0, -1, 0]);
+  quad([o, -o, 0], [o, o, 0], [o, o, 1], [o, -o, 1], [1, 0, 0]);
+  quad([o, o, 0], [-o, o, 0], [-o, o, 1], [o, o, 1], [0, 1, 0]);
+  quad([-o, o, 0], [-o, -o, 0], [-o, -o, 1], [-o, o, 1], [-1, 0, 0]);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(cube), gl.STATIC_DRAW);
+  for (const n of [0, 1]) { gl.enableVertexAttribArray(n); gl.vertexAttribPointer(n, 3, gl.FLOAT, false, 24, n * 12); }
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  for (const n of [0, 1, 2]) {
+    gl.enableVertexAttribArray(n + 2);
+    gl.vertexAttribPointer(n + 2, 4, gl.FLOAT, false, 48, n * 16);
+    gl.vertexAttribDivisor(n + 2, 1);
+  }
+  gl.enable(gl.DEPTH_TEST);
+  const frame = shadowMap(gl);
+  // Returns a function that maps a point in the model to the screen.
+  return (blocks, { turn, tilt, zoom, x = 0, y = 0 }) => {
+    const ratio = Math.min(devicePixelRatio, 2), cw = canvas.clientWidth, ch = canvas.clientHeight;
+    const w = Math.max(1, Math.round(cw * ratio)), h = Math.max(1, Math.round(ch * ratio));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const cs = Math.cos(turn), sn = Math.sin(turn), flat = Math.sin(tilt), rise = Math.cos(tilt), count = blocks.length / 12;
+    gl.bufferData(gl.ARRAY_BUFFER, blocks, gl.DYNAMIC_DRAW);
+    for (const [program, light] of [[depth, 1], [paint, 0]]) {
+      gl.useProgram(program);
+      gl.uniform1i(at(program, 'light'), light);
+      gl.uniform2f(at(program, 'sun'), ...sun);
+      gl.uniform2f(at(program, 'room'), extent, tall);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, light ? frame : null);
+      gl.viewport(0, 0, light ? 2048 : w, light ? 2048 : h);
+      if (!light) {
+        gl.uniform4f(at(program, 'view'), cs, sn, flat, rise);
+        gl.uniform2f(at(program, 'scale'), (2 * zoom) / cw, (2 * zoom) / ch);
+        gl.uniform2f(at(program, 'shift'), (2 * x) / cw, (-2 * y) / ch);
+        gl.uniform3f(at(program, 'key'), ...key);
+        gl.uniform2f(at(program, 'haze'), ...haze);
+        gl.uniform1f(at(program, 'bevel'), bevel);
+        gl.clearColor(0.0314, 0.0392, 0.0549, 1);
       }
-      tick();
-      setInterval(tick, 1000);
-      function note(message) {
-        $('status').textContent = message;
-      }
-      async function publish(value) {
-        if (!api) return;
-        try {
-          await api.updateState({ alarmStatus: value });
-        } catch (error) {
-          note(error.message);
-        }
-      }
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 30, count);
+    }
+    return (px, py, pz = 0) => [cw / 2 + x + (px * cs + py * sn) * zoom, ch / 2 + y - ((py * cs - px * sn) * flat + pz * rise) * zoom];
+  };
+}
+// Run a frame loop that rests while hidden and holds one frame for reduced motion.
+function animate(draw) {
+  let last = 0, t = 0;
+  function frame(ms) {
+    const step = Math.min(0.05, (ms - last) / 1000);
+    last = ms;
+    t += still.matches ? 0 : step;
+    draw(t, step);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+const hash = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+// Size a 2D canvas for labels and lines drawn over the model.
+function overlay(canvas) {
+  const ctx = canvas.getContext('2d'), ratio = Math.min(devicePixelRatio, 2);
+  const w = Math.round(canvas.clientWidth * ratio), h = Math.round(canvas.clientHeight * ratio);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  return ctx;
+}
 
-      let audio,
-        alarm = 0,
-        ringing = false,
-        interval;
-      function tone() {
-        const osc = audio.createOscillator(),
-          amp = audio.createGain(),
-          t = audio.currentTime;
-        osc.frequency.value = 660;
-        amp.gain.setValueAtTime(0.14, t);
-        amp.gain.exponentialRampToValueAtTime(0.001, t + 1);
-        osc.connect(amp).connect(audio.destination);
-        osc.start();
-        osc.stop(t + 1);
-      }
-      function render(d) {
-        $('message').textContent = d.message ?? 'Good night.';
-        if (d.time && !alarm) $('alarm').value = d.time;
-      }
-      render(initial);
-      if (api) api.ondata = render;
-      $('arm').onclick = async () => {
-        if (alarm || ringing) {
-          clearInterval(interval);
-          alarm = 0;
-          ringing = false;
-          window.speechSynthesis?.cancel();
-          $('arm').textContent = 'Set alarm';
-          $('alarm').disabled = false;
-          note('Alarm off');
-          publish('off');
-          return;
-        }
-        if (!$('alarm').value) return;
-        audio ??= new AudioContext();
-        await audio.resume();
-        const d = new Date(),
-          [hr, min] = $('alarm').value.split(':').map(Number);
-        d.setHours(hr, min, 0, 0);
-        if (+d <= Date.now()) d.setDate(d.getDate() + 1);
-        alarm = +d;
-        $('alarm').disabled = true;
-        $('arm').textContent = 'Cancel';
-        note('Alarm set for ' + $('alarm').value);
-        publish('armed');
-      };
-      $('dim').onclick = () => {
-        const dim = document.body.classList.toggle('dim');
-        $('dim').textContent = dim ? 'Brighten' : 'Dim';
-      };
-      function check() {
-        $('big').textContent = now();
-        $('date').textContent = new Date().toLocaleDateString('en-US', {
-          weekday: 'long',
-          month: 'long',
-          day: 'numeric',
-        });
-        if (alarm && Date.now() >= alarm) {
-          alarm = 0;
-          ringing = true;
-          document.body.classList.remove('dim');
-          $('dim').textContent = 'Dim';
-          $('arm').textContent = 'Stop';
-          note('Alarm ringing');
-          tone();
-          interval = setInterval(tone, 2000);
-          publish('ringing');
-          if (window.speechSynthesis)
-            speechSynthesis.speak(new SpeechSynthesisUtterance($('message').textContent));
-        }
-      }
-      check();
-      setInterval(check, 500);
+let audio, alarm = 0, ringing = false, interval;
+// The time stands as a row of solid numerals, built from thin columns under one low light.
+let shown = '', width = 0, cells = [], plan = new Float32Array(0);
+const draw = blockModel($('city'), { extent: 170, tall: 38, sun: [-1.5, -0.55], key: [1, 0.7, 0.42], haze: [0.55, 1], bevel: 0.001 });
+function survey(text, tall) {
+  const cols = tall ? 156 : 300, rows = tall ? 244 : 150, lines = tall ? text.split(':') : [text];
+  const page = document.createElement('canvas');
+  page.width = cols * 4;
+  page.height = rows * 4;
+  const ink = page.getContext('2d', { willReadFrequently: true }), size = tall ? 472 : 410;
+  ink.font = `600 ${size}px -apple-system, BlinkMacSystemFont, Arial, sans-serif`;
+  ink.textAlign = 'center';
+  lines.forEach((line, i) => ink.fillText(line, page.width / 2, page.height / 2 + size * 0.355 + (i - (lines.length - 1) / 2) * size * 0.88));
+  const pixels = ink.getImageData(0, 0, page.width, page.height).data, wanted = new Set();
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++) {
+      let sum = 0;
+      for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) sum += pixels[((y * 4 + a) * page.width + x * 4 + b) * 4 + 3];
+      if (sum > 2040) wanted.add(y * cols + x);
+    }
+  if (width !== cols) cells = [];
+  width = cols;
+  // Columns shared by both minutes stay. The others sink away or rise into place.
+  for (const cell of cells) { cell.up = wanted.has(cell.id) ? 1 : 0; wanted.delete(cell.id); }
+  for (const id of wanted) cells.push({ id, x: (id % cols) - cols / 2 + 0.5, y: rows / 2 - Math.floor(id / cols) - 0.5, seed: hash(id), up: 1, z: still.matches ? 1 : 0 });
+  plan = new Float32Array((cells.length + 1) * 12);
+}
+if (draw) animate((t, step) => {
+  const w = $('city').clientWidth, h = $('city').clientHeight, tall = h > w;
+  if (shown !== now() || tall !== (width === 156)) {
+    shown = now();
+    survey(shown, tall);
+    $('city').ariaLabel = shown;
+  }
+  const beat = ringing ? 0.35 + 0.35 * Math.sin(t * 5) : 0;
+  plan.set([0, 0, -1, 0, 900, 900, 1, 0, 0.15, 0.18, 0.24, 0], 0);
+  cells.forEach((cell, i) => {
+    cell.z += (cell.up - cell.z) * Math.min(1, still.matches ? 1 : step * (1.4 + cell.seed * 2.2));
+    plan.set([cell.x, cell.y, 0, 0, 1, 1, cell.z * 19, beat * cell.z, 0.52, 0.5, 0.5, cell.seed], (i + 1) * 12);
+  });
+  draw(plan, { turn: 0.14 * Math.sin(t * 0.09), tilt: 0.9 + 0.07 * Math.sin(t * 0.13), zoom: Math.min(w / (width * 1.02), h / (tall ? 244 : 144)), y: h * 0.04 });
+});
 
-      const canvas = $('visual'),
-        ctx = canvas.getContext('2d');
-      let seed;
-      function random() {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        return seed / 4294967296;
-      }
-      function gradient(x, y, endX, endY, ...colors) {
-        const g = ctx.createLinearGradient(x, y, endX, endY);
-        colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
-        return g;
-      }
-      function area(points, color) {
-        ctx.beginPath();
-        for (const [x, y] of points) ctx.lineTo(x, y);
-        ctx.closePath();
-        ctx.fillStyle = color;
-        ctx.fill();
-      }
-      function oval(x, y, rx, ry, color, rotation = 0) {
-        ctx.beginPath();
-        ctx.ellipse(x, y, rx, ry, rotation, 0, 2 * Math.PI);
-        ctx.fillStyle = color;
-        ctx.fill();
-      }
-      function glow(x, y, r, color) {
-        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-        g.addColorStop(0, color);
-        g.addColorStop(1, 'transparent');
-        ctx.fillStyle = g;
-        ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
-      }
-      function mountains(y, height, color, phase) {
-        const edge = [];
-        for (let x = -850; x <= 850; x += 2) {
-          const n = x / height + phase;
-          const peak =
-            Math.sin(n * 0.66) +
-            0.42 * Math.cos(1.62 * n) +
-            0.19 * Math.sin(n * 4.2) +
-            0.09 * Math.cos(n * 9) +
-            0.06 * Math.sin(n * 19);
-          edge.push([x, y + height * peak * 0.45 + random() * 1.5]);
-        }
-        area([...edge, [850, 400], [-850, 400]], color);
-      }
-      function stars() {
-        for (let j = 0; j < 740; j++) {
-          const x = random() * 1500 - 750,
-            y = random() * 400 - 200;
-          oval(x, y, j % 19 ? 0.45 : 0.91, j % 19 ? 0.45 : 0.91, '#d8e7ff88');
-        }
-      }
-      function paint() {
-        const w = canvas.clientWidth,
-          h = canvas.clientHeight;
-        if (!w || !h) return;
-        const ratio = Math.min(devicePixelRatio, 2);
-        if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
-          canvas.width = Math.round(w * ratio);
-          canvas.height = Math.round(h * ratio);
-        }
-        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-        ctx.clearRect(0, 0, w, h);
-        ctx.save();
-        const scale = Math.min(h / 300, w / 530);
-        ctx.translate(w * 0.5, h * (w < 660 ? 0.59 : 0.54));
-        ctx.scale(scale, scale);
-        seed = 349;
+async function publish(value) {
+  try {
+    await api?.updateState({ alarmStatus: value });
+  } catch (error) {
+    note(error.message);
+  }
+}
+function tone() {
+  const osc = audio.createOscillator(), amp = audio.createGain(), t = audio.currentTime;
+  osc.frequency.value = 660;
+  amp.gain.setValueAtTime(0.14, t);
+  amp.gain.exponentialRampToValueAtTime(0.001, t + 1);
+  osc.connect(amp).connect(audio.destination);
+  osc.start();
+  osc.stop(t + 1);
+}
+function upcoming() {
+  const date = new Date(), [hour, minute] = $('alarm').value.split(':').map(Number);
+  date.setHours(hour, minute, 0, 0);
+  if (+date <= Date.now()) date.setDate(date.getDate() + 1);
+  return +date;
+}
+function night() {
+  if (ringing || !$('alarm').value) return;
+  const minutes = Math.ceil(((alarm || upcoming()) - Date.now()) / 60000), hours = Math.floor(minutes / 60);
+  note(alarm ? `Alarm at ${$('alarm').value}, in ${hours ? hours + ' h ' : ''}${minutes % 60} min` : 'Alarm off');
+}
+function render(d) {
+  $('message').textContent = d.message ?? 'Good night.';
+  if (d.time && !alarm) $('alarm').value = d.time;
+  night();
+}
+$('alarm').onchange = night;
+$('arm').onclick = async () => {
+  if (alarm || ringing) {
+    clearInterval(interval);
+    alarm = 0;
+    ringing = false;
+    window.speechSynthesis?.cancel();
+    $('arm').textContent = 'Set alarm';
+    $('alarm').disabled = false;
+    night();
+    return publish('off');
+  }
+  if (!$('alarm').value) return;
+  audio ??= new AudioContext();
+  await audio.resume();
+  alarm = upcoming();
+  $('alarm').disabled = true;
+  $('arm').textContent = 'Cancel';
+  night();
+  publish('armed');
+};
+$('dim').onclick = () => {
+  $('dim').textContent = document.body.classList.toggle('dim') ? 'Brighten' : 'Dim';
+};
+function check() {
+  if (alarm && Date.now() >= alarm) {
+    alarm = 0;
+    ringing = true;
+    document.body.classList.remove('dim');
+    $('dim').textContent = 'Dim';
+    $('arm').textContent = 'Stop';
+    tone();
+    interval = setInterval(tone, 2000);
+    night();
+    note('Alarm ringing');
+    publish('ringing');
+    if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance($('message').textContent));
+  }
+  if (alarm) night();
+}
+render(initial);
+check();
+setInterval(check, 500);
+if (api) api.ondata = render;
 
-        ctx.fillStyle = gradient(0, -166, 0, 107, '#0a0c17', '#202336', '#655065', '#c08a62');
-        ctx.fillRect(-900, -209, 1800, 520);
-        stars();
-        glow(211, -102, 128, '#ffdb9e55');
-        oval(211, -102, 21, 21, '#fee6c0');
-        oval(201, -107, 20, 20, '#35303e');
-        mountains(48, 46, '#4e4659', 80);
-        mountains(76, 45, '#272737', 4);
-        mountains(107, 60, '#10121e', 70);
-
-        ctx.restore();
-      }
-      new ResizeObserver(paint).observe(canvas);
     </script>
   </body>
 </html>

@@ -10,7 +10,7 @@ python examples/multi-room-announcements/agent.py Kitchen Office --data '{"messa
 
 List one or more viewers. Each sees the announcement over the current screen for 12 seconds. Keep the message short. Browser playback rules may block speech.
 
-The standalone preview shows a sample floor plan and stays visible and silent.
+The line along the bottom shows how long the message stays. The standalone preview runs over the morning briefing and stays visible and silent.
 
 ## Try this prompt
 

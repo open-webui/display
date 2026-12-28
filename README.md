@@ -1,6 +1,6 @@
 # Portal
 
-**Turn any browser into a screen, camera, and microphone for your AI agents.**
+**Turn any browser into a physical interface for your AI agents.**
 
 Most rooms already have a phone, tablet, laptop, or TV that can run Portal. No dedicated hardware or native app required.
 
