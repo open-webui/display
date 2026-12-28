@@ -1,0 +1,151 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  * { box-sizing:border-box }
+  :root { color-scheme: light dark; background:light-dark(white,oklch(.18 0 0)); color:light-dark(oklch(.42 0 0),oklch(.85 0 0)) }
+  body { margin:0; font:12px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif }
+  section:not([hidden]) { display:flex; gap:8px; align-items:center; justify-content:space-between }
+  section:not([hidden]) + section { margin-top:8px }
+  select, button { height:28px; border:0; border-radius:8px; background:light-dark(#00000009,#ffffff0c); color:inherit; padding:0 10px; font:inherit; cursor:pointer }
+  button:hover { background:light-dark(#00000010,#ffffff18) }
+  label { flex:1; min-width:0; position:relative }
+  select { width:100%; appearance:none; padding-right:32px }
+  svg { position:absolute; right:8px; top:7px; width:14px; height:14px; opacity:.6; pointer-events:none }
+  output { display:block; font-size:11px; padding-top:3px }
+</style>
+<section id="speaker" hidden>
+  <span>Speaker output</span>
+  <button type="button">Choose speaker</button>
+</section>
+<section id="pairing" hidden>
+  <label><select aria-label="Native permission"></select><!--ARROW--></label>
+  <button type="button">Authorize</button>
+</section>
+<output role="status"></output>
+<script>
+(() => {
+  // This runs in a clean document with the same origin and allow policy as
+  // applications. Only the explicit button handler can request a device.
+  const config = __CONFIG__;
+  const trusted = config.trusted;
+  const nav = navigator, media = nav.mediaDevices;
+  const policy = document.permissionsPolicy ?? document.featurePolicy;
+  const select = document.querySelector('select');
+  const pairing = document.querySelector('#pairing');
+  const speaker = document.querySelector('#speaker');
+  const button = pairing.querySelector('button');
+  const chooser = speaker.querySelector('button');
+  const output = document.querySelector('output');
+  const watches = new Map();
+  const {port1: port, port2} = new MessageChannel();
+  parent.postMessage({probe:config.id}, config.parent, [port2]);
+
+  const support = {
+    camera: !!media?.getUserMedia, microphone: !!media?.getUserMedia,
+    speaker: typeof Audio === 'function', speaker_selection: typeof media?.selectAudioOutput === 'function',
+    bluetooth: 'bluetooth' in nav,
+    usb: 'usb' in nav, serial: 'serial' in nav, hid: 'hid' in nav,
+    midi: !!nav.requestMIDIAccess, geolocation: !!nav.geolocation,
+    motion: !!window.DeviceMotionEvent, orientation: !!window.DeviceOrientationEvent,
+    nfc: !!window.NDEFReader, webgpu: !!nav.gpu, webgl: !!window.WebGLRenderingContext,
+    webassembly: !!window.WebAssembly, language_model: !!window.LanguageModel,
+    speech_synthesis: !!window.speechSynthesis, media_recorder: !!window.MediaRecorder
+  };
+  const policyNames = {
+    motion:'accelerometer', orientation:'gyroscope', language_model:'language-model', speaker_selection:'speaker-selection'
+  };
+  const simple = ['webgpu','webgl','webassembly','speech_synthesis','media_recorder','speaker'];
+  async function status(key) {
+    if (!support[key]) return 'unsupported';
+    if (!trusted && !simple.includes(key)) return 'disabled';
+    if (config.disabled.includes(key)) return 'disabled';
+    const name = policyNames[key] ?? key;
+    if (policy?.features?.().includes(name) && !policy.allowsFeature(name)) return 'denied';
+    if (simple.includes(key)) return 'available';
+    if (key === 'nfc' && window !== top) return 'disabled';
+    if (key === 'language_model') {
+      const state = await LanguageModel.availability();
+      return state === 'available' ? 'available' : state === 'unavailable' ? 'unsupported' : 'unknown';
+    }
+    // Pairing grants are device-specific. A chooser being present says
+    // nothing about a particular device and discovery must not enumerate IDs.
+    if (['usb','hid','serial','bluetooth'].includes(key) || !nav.permissions) return 'unknown';
+    if (!watches.has(name)) {
+      const permission = await nav.permissions.query({name});
+      permission.onchange = scan;
+      watches.set(name, permission);
+    }
+    return watches.get(name).state;
+  }
+
+  const actions = {
+    camera: ['Camera', async () => (await media.getUserMedia({video:true})).getTracks().forEach(t=>t.stop())],
+    microphone: ['Microphone', async () => (await media.getUserMedia({audio:true})).getTracks().forEach(t=>t.stop())],
+    bluetooth: ['Bluetooth', () => nav.bluetooth.requestDevice({acceptAllDevices:true})],
+    usb: ['USB', () => nav.usb.requestDevice({filters:[]})],
+    serial: ['Serial', () => nav.serial.requestPort()],
+    hid: ['HID', () => nav.hid.requestDevice({filters:[]})],
+    midi: ['MIDI', () => nav.requestMIDIAccess()],
+    geolocation: ['Location', () => new Promise((resolve,reject)=>nav.geolocation.getCurrentPosition(resolve,reject))],
+    motion: ['Motion', () => DeviceMotionEvent.requestPermission()],
+    orientation: ['Orientation', () => DeviceOrientationEvent.requestPermission()]
+  };
+  if (!window.DeviceMotionEvent?.requestPermission) delete actions.motion;
+  if (!window.DeviceOrientationEvent?.requestPermission) delete actions.orientation;
+  function refreshActions(state) {
+    const selected = select.value;
+    for (const [key, [label]] of Object.entries(actions)) {
+      const existing = Array.from(select.options).find(option => option.value === key);
+      const actionable = trusted && ['unknown', 'prompt'].includes(state[key]);
+      if (actionable && !existing) select.add(new Option(label, key));
+      if (!actionable) existing?.remove();
+    }
+    if (Array.from(select.options).some(option => option.value === selected)) select.value = selected;
+    pairing.hidden = !select.options.length;
+    speaker.hidden = !trusted || !support.speaker_selection ||
+      ['disabled','denied','unsupported'].includes(state.speaker_selection);
+  }
+  async function authorize(event) {
+    if (!event.isTrusted) return;
+    const chooseSpeaker = event.currentTarget === chooser;
+    if (chooseSpeaker ? speaker.hidden : !select.value) return;
+    chooser.disabled = button.disabled = true;
+    output.value = '';
+    try {
+      const result = chooseSpeaker ? await media.selectAudioOutput() : await actions[select.value][1]();
+      output.value = result === 'denied' ? 'Permission denied' : 'Request completed. Browser grants may expire.';
+    } catch (error) {
+      output.value = 'Request unavailable or cancelled (' + error.name + ')';
+    } finally {
+      chooser.disabled = button.disabled = false;
+      scan();
+    }
+  }
+  button.onclick = chooser.onclick = authorize;
+  let generation = 0;
+  async function scan() {
+    const current = ++generation;
+    const state = {};
+    await Promise.all(Object.keys(support).map(async key => {
+      try {
+        state[key] = await Promise.race([status(key), new Promise(r=>setTimeout(()=>r('unknown'),1500))]);
+      } catch { state[key] = 'unknown'; }
+    }));
+    if (current !== generation) return;
+    refreshActions(state);
+    port.postMessage({state, pairing: !pairing.hidden, speakerChooser: !speaker.hidden});
+  }
+  port.onmessage = event => {
+    if (event.data.theme) document.documentElement.style.colorScheme = event.data.theme;
+    if (event.data.refresh) scan();
+  };
+  for (const key of ['usb','hid','serial','bluetooth']) {
+    if (!trusted || !support[key] || config.disabled.includes(key) || !policy?.allowsFeature(key)) continue;
+    nav[key]?.addEventListener('connect', scan);
+    nav[key]?.addEventListener('disconnect', scan);
+  }
+  media?.addEventListener('devicechange',scan);
+  document.addEventListener('visibilitychange',scan);
+  scan();
+})();
+</script>

@@ -6,6 +6,7 @@
 }
 @layer components {
   .glyph { @apply block size-3.5 shrink-0 bg-current mask-contain mask-no-repeat; }
+  .trust-indicator { @apply absolute top-0 end-0 size-2 rounded-full bg-amber-500 pointer-coarse:top-1.5 pointer-coarse:end-1.5; }
   .control {
     @apply grid size-6 cursor-pointer place-items-center rounded-lg p-0 text-neutral-500 transition-colors pointer-coarse:size-10 dark:text-neutral-400;
     @apply hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100;

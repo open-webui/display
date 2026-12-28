@@ -6,21 +6,230 @@ The examples assume `PORTAL_URL` is the server URL and `PORTAL_KEY` is its API k
 
 ## Screens and overlays
 
-Send HTML to `POST /portal` as `{"content":"<h1>Hello, room.</h1>"}`. It stays live until replaced. Add `"duration":10` for ten seconds or send `{"content":null}` to clear.
+Opening Portal makes the browser ready to display screens and overlays, even if an older version saved `screen: false`. Send `{"content":"<h1>Hello, room.</h1>"}` to `POST /portal` or MCP `set_portal`. Add `"duration":10` to clear after ten seconds, or send `{"content":null}` to clear immediately. [Admin](http://localhost:8000/admin) uses the same key to manage saved screens.
 
-Send `{"overlay":true,"content":"<mark>Meeting in 5 minutes</mark>"}` to connected viewers only. Overlays expire after 10 seconds by default and are never saved. Use `{"overlay":true,"content":null}` to dismiss.
+- `GET /portal` or `get_portal` lists connected viewers, capabilities, active overlay IDs and state. Use `viewer` to inspect one viewer's screen and data.
+- Target a unique name or public ID with `"viewer":"Kitchen"`. With browser storage available, the ID survives a reload. Duplicate tabs get separate IDs. Close duplicates or use an ID if names conflict.
+- A broadcast screen replaces all screens and becomes the default for new connections. Targeted content lasts for that connection and stays out of history. Reloading returns to the broadcast screen.
+- Overlays appear above the screen, accept no clicks and leave the underlying page running. They only go to connected viewers. The default lifetime is 10 seconds. Set `duration` to zero to keep one until stopped, replaced or disconnected.
 
-[Admin](http://localhost:8000/admin) uses the same key. Preview or edit saved screens, then choose **Set live** to publish a version.
+Send a named overlay to one viewer.
 
-- `GET /portal` returns HTML, data and each viewer’s size, theme and fullscreen state.
-- `POST /portal/data` updates `portal.data` and calls `portal.ondata` without reloading the page.
-- `POST /files` uploads media for your HTML.
+```json
+{
+  "viewer": "Kitchen",
+  "overlay": true,
+  "overlay_id": "timer",
+  "duration": 0,
+  "content": "<output id='time'></output><script>portal.ondata = d => document.querySelector('#time').textContent = d.remaining</script>"
+}
+```
+
+Update it without reloading. HTTP routing goes in the query string so arbitrary data keys are preserved.
+
+```sh
+curl "$PORTAL_URL/portal/data?viewer=Kitchen&overlay_id=timer" \
+  -H "X-API-Key: $PORTAL_KEY" --json '{"remaining":"4:32"}'
+```
+
+The equivalent MCP arguments for `set_portal_data` are `{"viewer":"Kitchen","overlay_id":"timer","data":{"remaining":"4:32"}}`. Each update replaces `portal.data` and runs `portal.ondata`. Omit `overlay_id` to update the screen, or use an empty string for the unnamed overlay. Without a viewer, a data update reaches all matching layers.
+
+Reuse an overlay ID to replace it. Send `{"viewer":"Kitchen","overlay":true,"overlay_id":"timer","content":null}` to remove it. Omitting `overlay_id` addresses the unnamed overlay. Older callers of `set_portal` may use `id` as an alias. Each viewer supports 16 overlays. You can also stop them in **Viewer settings → Advanced → Active overlays**.
+
+## Results and observations
+
+Use `wait` on a single viewer to get one JSON result from a screen or overlay through the original `set_portal` call.
+
+```json
+{
+  "viewer": "Kitchen",
+  "overlay": true,
+  "overlay_id": "check",
+  "wait": true,
+  "timeout": 5,
+  "content": "<script>portal.resolve({language: navigator.language})</script>"
+}
+```
+
+This returns a response such as `{"result":{"language":"en-US"}}`. Use `portal.reject(message)` for errors. The first result wins. A waiting overlay closes on completion, rejection, timeout or caller disconnect. A primary screen remains displayed. The timeout defaults to 30 seconds, up to 120. Explicit duration still applies. With `wait` omitted, the response stays `{"ok":true}`.
+
+For ongoing observations use `portal.updateState()` in an application.
+
+```js
+await portal.updateState({ occupancy: 2, temperature: 24 })
+await portal.updateState({ temperature: null })
+```
+
+The agent reads `viewers[0].state` from `get_portal({viewer:"Kitchen"})`. To wait for a change, pass the previous response's `revision` as `since` with the same viewer selection. The server returns the latest snapshot on change or timeout (default 30 seconds, maximum 60). Check `updated_at` for the last state change. Intermediate values can be overwritten.
+
+- `portal.viewer` exposes the viewer's public ID, name, viewport and enabled capabilities.
+- `portal.state` is the current shared state. Sandboxed applications cannot read state published by trusted applications. Agent requests can read both.
+- Updates follow [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396). Objects merge, arrays replace, and null removes a key. Applications own their top-level keys until deletion or removal. Conflicts return `409`.
+- State is ephemeral. Limit updates to 10 per second per viewer, with bursts of 20. Total state is limited to 64 KiB. Individual viewer messages, including results, are limited to 128 KiB.
+
+## Wake an agent on state changes
+
+An application can call `portal.updateState({speaking:true})` when speech starts and `portal.updateState({speaking:false, transcript:"Turn on the light"})` when the transcript is ready. An agent runtime can subscribe over SSE or receive a signed webhook. Both carry the same event.
+
+```json
+{
+  "type": "statechange",
+  "id": "88260cb4f3094c84a105d6fbacd59928",
+  "revision": 1798416000000031,
+  "timestamp": "2026-12-28T00:00:00.000031+00:00",
+  "viewer": {"id": "acdf37964fe04fcbb3d5023b", "name": "Kitchen"},
+  "changes": {"speaking": false, "transcript": "Turn on the light"}
+}
+```
+
+Each changed top-level key carries its complete new value. A null value removes the key, including when the application stops or the viewer disconnects. Unchanged values produce no event. Clear a consumed transcript with `portal.updateState({transcript:null})` if the next utterance might be identical.
+
+### Authenticated SSE
+
+```sh
+curl -N --fail -H "X-API-Key: $PORTAL_KEY" \
+  "$PORTAL_URL/events?agent=true&target=Kitchen&key=speaking&key=transcript"
+```
+
+Use this stream from the runtime. Keep the API key out of browser applications and URLs. Omit `target` for all viewers or pass a public viewer ID or name. Repeat `key` to include specific top-level values. Omit it for all changes. Names can match multiple viewers. Existing public streams never receive these events.
+
+New subscriptions start live. Reconnect with the last processed SSE `id` in the [Last-Event-ID header](https://html.spec.whatwg.org/multipage/server-sent-events.html#last-event-id). Portal keeps the latest 128 changes across viewers in memory. On a `reset` event, refresh the snapshot with `get_portal` and continue listening.
+
+### Outgoing webhooks
+
+Add one entry per destination to `~/.config/oportal/config.toml` or a file passed with `--config`. Generate a separate signing secret for each destination with `printf 'whsec_' && openssl rand -base64 32`. Protect this file and give each receiver only its own secret.
+
+```toml
+[[webhooks]]
+url = "https://agent.example.org/portal"
+secret = "whsec_REPLACE_WITH_GENERATED_VALUE"
+viewer = "Kitchen"
+keys = ["speaking", "transcript"]
+```
+
+Alternatively set `PORTAL_WEBHOOKS` to a JSON array of the same objects. It takes precedence over TOML. The optional `viewer` and `keys` filters work like SSE. Use HTTPS, or HTTP on loopback for development. Portal never follows redirects. Webhooks are off by default.
+
+Verify the raw POST body with the [Standard Webhooks specification](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md). Check the signed timestamp for freshness before accepting a delivery. The `Webhook-Id` matches the event ID. Return a 2xx response after queueing work. Each destination has a 64-event memory queue. Portal allows five seconds per attempt and retries network failures, 408, 429 and 5xx after one and two seconds. A full queue drops new deliveries. Shutdown discards pending work. Use SSE replay or read the latest state after an interruption.
+
+### Start a turn
+
+Call this handler with a decoded SSE `statechange` or a verified webhook body. Supply your runtime's queue function as `enqueue_turn`. Have it deduplicate by event ID before starting work, including across retries and restarts. Use the same filters if both transports feed one queue.
+
+```python
+def on_statechange(event, viewer_id, enqueue_turn):
+    if event["type"] != "statechange" or event["viewer"]["id"] != viewer_id:
+        return
+    text = event["changes"].get("transcript")
+    if isinstance(text, str) and text.strip():
+        enqueue_turn(session=viewer_id, user_input=text, idempotency_key=event["id"])
+```
+
+Portal delivers observations. The runtime decides when to invoke the agent. Treat viewer content as untrusted input. A valid signature authenticates the delivery. The speaker’s identity remains unverified. Require separate approval for sensitive actions.
+
+## Browser API
+
+Every application gets exactly seven members on `window.portal`.
+
+| Member | Purpose |
+| --- | --- |
+| `viewer` | Public viewer information, including `capabilities` |
+| `data` | Latest input from the agent |
+| `ondata` | Callback for initial and updated input |
+| `state` | Current observations visible to this application |
+| `updateState(patch)` | Publish a JSON Merge Patch |
+| `resolve(value)` | Complete a waiting request with JSON |
+| `reject(message)` | Fail a waiting request |
+
+Use native APIs for everything else. For example, upload a WAV or MP3 through `POST /files` or `create_file`, then play it on the default screen with `await new Audio('/files/announcement.mp3').play()`. Browser autoplay rules apply. A trusted document has its own origin. Use an absolute URL for media hosted elsewhere, including on the viewer host.
+
+## Trusted mode
+
+By default, HTML runs with scripts enabled in a sandbox with an opaque origin. This is sufficient for most screens, overlays and JavaScript results. For one image, audio recording or video, keep using [get_portal_media](#camera-and-microphone).
+
+Trusted mode lets a specific viewer run an application on a dedicated origin with native Web APIs. It requires server configuration, local approval and `trusted:true` on the individual request. Enabling it never upgrades existing or incoming ordinary HTML.
+
+### Configure the two origins
+
+For a local test run the following command and open **http://127.0.0.1:8000** as the viewer.
+
+```sh
+PORTAL_VIEWER_ORIGIN=http://127.0.0.1:8000 \
+PORTAL_TRUSTED_ORIGIN=http://localhost:8000 \
+uv run oportal --host 127.0.0.1
+```
+
+For remote use, configure two HTTPS origins with **different hostnames** and route both to the same server, preserving the original Host header. Use canonical origins without paths or credentials. The app host only serves a bootstrap at the existing `GET /`. Admin, API, MCP, files and event streams are unavailable on that host. Keep it dedicated to Portal apps and free of authentication cookies, shared domain cookies, other sites and secrets.
+
+### Configure a viewer
+
+1. Open **Viewer settings** to select inputs. Open **Advanced → Permissions** to preconfigure the access trusted apps can request. Only supported controls appear. Trusted controls appear only when the server has a dedicated app origin. Camera, microphone and sensitive hardware preferences start off.
+2. Enable **Trusted mode** only for agents you trust, verify the app origin, and save. This lets **anyone with the API key** request trusted applications on this viewer.
+3. Saving Trusted mode or access changes opens **Permissions** when controls are available. Choose a device or permission that needs approval and click **Authorize**. This runs the browser's own request inside the app origin. Camera and microphone tests briefly open the device. Pairing and other requests can require a user gesture, browser prompt, OS approval or a top-level document.
+4. An amber dot on the settings gear indicates an active trusted session. Open settings and click **Trusted** or turn off **Advanced → Trusted mode** to stop all trusted applications immediately. This takes effect even if you close settings without saving. Hiding, reloading or disconnecting the viewer ends the session. Trusted applications are never saved to screen history or automatically restarted.
+
+Preferences stay in the browser. Changing permissions stops affected trusted applications. Browser grants may expire or outlive a session. Revoke persistent browser permissions in site settings. All trusted applications on the same origin share its storage and permissions, can use the network and may exchange data. Only run trusted code. The overlay is click-through, so use a primary screen for interactions that require a gesture.
+
+### What settings enforce
+
+- Camera and microphone switches control Portal capture and restrict delegation to trusted frames. Input device selections apply to `get_portal_media`. Native applications choose devices through the browser.
+- Screens and overlays always receive autoplay delegation. Browser playback rules still apply, including any required user gesture. Older saved Speaker preferences are ignored.
+- On supported trusted viewers, use **Advanced → Permissions → Choose speaker** to authorize an output through the browser. An application selects its own authorized output with `setSinkId()`. The chooser never changes the system default or shares device IDs with the agent. See the [Audio Output Devices API](https://www.w3.org/TR/audio-output/).
+- Trusted frames use the browser's Permissions Policy for recognized features. A switch permits the browser to consider access. It never grants permission on its own. Features without an enforceable switch are browser-controlled.
+- Native device use is subject to the browser's indicators and permissions. Portal's one-off capture indicator only covers `get_portal_media`. Portal cannot inspect or meter arbitrary JavaScript running on a different origin.
+
+### Discover capabilities
+
+`speaker` indicates audio playback support. It does not guarantee autoplay. The separate `speaker_selection` status describes the native output chooser in each context.
+
+By default, `GET /portal` and MCP `get_portal` return a summary in `viewers[i].capabilities`. It keeps camera and microphone capture status, available sandbox features and trusted features marked available, granted or prompt. Omitted features can still be supported.
+
+For full discovery, use `GET /portal?include=capabilities` or pass `{"include":"capabilities"}` to `get_portal`. Add `viewer` to select a specific browser. JavaScript always receives full details in `portal.viewer.capabilities`, including features that have no viewer controls.
+
+Inspect `capture` for one-off Portal media requests, `sandboxed` for ordinary HTML and `trusted` for the isolated app origin. The latter stays disabled until opted in. Check the context relevant to your request.
+
+| Status | Meaning |
+| --- | --- |
+| `available` | API exposed for use or a local model reported ready. A specific adapter or playback session may still fail. |
+| `granted` | Browser permission query reports a grant |
+| `prompt` | Browser reports that it may request permission |
+| `denied` | Browser or inherited policy denies access |
+| `disabled` | Switched off or restricted by the execution context |
+| `unsupported` | API absent or explicitly unavailable |
+| `unknown` | No conclusive passive check, including device-specific pairing |
+
+Discovery checks the actual frames without opening devices, enumerating hardware IDs, prompting, requesting GPU adapters or downloading models. It refreshes on settings, permission and device changes where the browser exposes them. Browser support varies. For example, an exposed Bluetooth API does not imply a paired device, and WebGPU availability does not guarantee a usable adapter.
+
+### Process camera frames locally
+
+Send the following HTML to `set_portal` with `viewer:"Kitchen"`, `trusted:true`, `overlay:true`, `overlay_id:"light"` and `duration:0`. The application samples brightness locally and publishes only changes. Use `get_portal` to read the result.
+
+```html
+<script type="module">
+  const stream = await navigator.mediaDevices.getUserMedia({video: true})
+  const video = document.createElement('video')
+  video.muted = video.playsInline = true
+  video.srcObject = stream
+  await video.play()
+  const ctx = document.createElement('canvas').getContext('2d')
+  let previous
+  const timer = setInterval(async () => {
+    if (!stream.active) return clearInterval(timer)
+    ctx.drawImage(video, 0, 0, 1, 1)
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+    const bright = (r + g + b) / 3 > 128
+    if (bright !== previous) {
+      await portal.updateState({bright})
+      previous = bright
+    }
+  }, 2000)
+</script>
+```
 
 ## Camera and microphone
 
 Open the viewer on **HTTPS or localhost**. Choose **Viewer settings** (the gear), name the viewer and turn on the camera or microphone you want to share. Both switches default to off. Turning a device off preserves your selection. Enabling a device or changing it while enabled briefly opens it for a permission check. **Save** allows anyone with the API key to use the selected devices while the viewer tab is visible. These choices stay in this browser.
 
-Use `GET /portal` or `get_portal` to see each viewer's name, connection ID and enabled inputs. Use the ID to distinguish viewers with the same name. IDs change on reconnect. You can omit `viewer` when exactly one connected viewer has the required inputs.
+Use `GET /portal` or `get_portal` to see each viewer's name, public ID and enabled inputs. Use the ID to distinguish viewers with the same name. You can omit `viewer` when exactly one connected viewer has the required inputs.
 
 ```sh
 curl --fail "$PORTAL_URL/portal/media" -H "X-API-Key: $PORTAL_KEY" \
@@ -79,7 +288,7 @@ MAX_HTML_MB=2
 MAX_PROXY_MB=2
 MAX_UPLOAD_MIB=500
 MAX_MCP_FILE_MIB=2
-ALLOWED_EXTENSIONS=mp4,png,jpg,jpeg,gif,webp
+ALLOWED_EXTENSIONS=mp4,png,jpg,jpeg,gif,webp,mp3,m4a,wav,ogg,flac,aac
 ```
 
 ## Upgrading from Display

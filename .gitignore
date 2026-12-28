@@ -10,4 +10,3 @@ portal.zip
 /data/
 dist/
 /tests/*
-!/tests/test_media.py

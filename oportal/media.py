@@ -1,6 +1,7 @@
 """Short-lived requests routed to individual viewer connections."""
 
 import asyncio
+import hashlib
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -9,6 +10,8 @@ from typing import Literal
 from fastapi import HTTPException, Request, Response
 from fastapi.sse import ServerSentEvent
 from pydantic import BaseModel, Field, model_validator
+
+from .viewer import Viewer, ViewerReport
 
 MediaType = Literal["image", "audio", "video"]
 FORMATS = {
@@ -26,20 +29,6 @@ ERRORS = {
     "failed": (502, "Viewer could not capture media"),
     "timeout": (504, "Capture timed out"),
 }
-
-
-class ViewerReport(BaseModel):
-    width: int = Field(gt=0, description="Viewport width in CSS pixels.")
-    height: int = Field(gt=0, description="Viewport height in CSS pixels.")
-    fullscreen: bool = Field(description="Whether the viewer is in fullscreen mode.")
-    theme: Literal["light", "dark"] = Field(description="Viewer theme.")
-    name: str = Field(default="", max_length=64)
-    camera: bool = False
-    microphone: bool = False
-
-
-class Viewer(ViewerReport):
-    id: str = Field(description="Public ID for this viewer connection.")
 
 
 class MediaRequest(BaseModel, extra="forbid", strict=True):
@@ -80,44 +69,50 @@ class ViewerMedia:
         self.viewers: dict[str, Viewer | None] = {}
         self.pending: dict[str, Capture] = {}
 
-    def report(self, client: str, report: ViewerReport) -> None:
+    def report(self, client: str, report: ViewerReport, identity: str | None = None) -> Viewer:
         if client not in self.viewers:
-            return
+            raise HTTPException(404, "Viewer disconnected")
         previous = self.viewers[client]
         public_id = previous.id if previous else secrets.token_hex(8)
+        if identity and not previous:
+            stable = hashlib.sha256(identity.encode()).hexdigest()[:24]
+            # Duplicated tabs share local preferences but must remain separately targetable.
+            if not any(v and v.id == stable for v in self.viewers.values()):
+                public_id = stable
         viewer = Viewer(id=public_id, **report.model_dump())
         viewer.name = viewer.name.strip() or f"Viewer {public_id[:6]}"
         self.viewers[client] = viewer
         job = self.pending.get(client)
         if job and not job.request.allowed(viewer):
             job.fail(*ERRORS["denied"])
+        return viewer
 
     def disconnect(self, client: str) -> None:
         self.viewers.pop(client, None)
         if job := self.pending.get(client):
             job.fail(404, "Viewer disconnected")
 
-    def select(self, request: MediaRequest) -> str:
+    def target(self, name: str | None, request: MediaRequest | None = None) -> str:
         candidates = {k: v for k, v in self.viewers.items() if v}
-        if request.viewer:
-            target = request.viewer.strip().casefold()
+        if name:
+            target = name.strip().casefold()
             by_id = {k: v for k, v in candidates.items() if target == v.id}
             candidates = by_id or {k: v for k, v in candidates.items() if target == v.name.casefold()}
         if not candidates:
             raise HTTPException(404, "Viewer unavailable")
-        if not request.viewer:
+        if not name and request:
             candidates = {k: v for k, v in candidates.items() if request.allowed(v)}
         if len(candidates) > 1:
             raise HTTPException(409, "Multiple viewers match. Specify a viewer ID from get_portal.")
         if not candidates:
             raise HTTPException(*ERRORS["denied"])
         client, viewer = next(iter(candidates.items()))
-        if not request.allowed(viewer):
+        if request and not request.allowed(viewer):
             raise HTTPException(*ERRORS["denied"])
         return client
 
     async def capture(self, request: MediaRequest, caller: Request | None = None) -> tuple[bytes, str]:
-        client = self.select(request)
+        client = self.target(request.viewer, request)
         if client in self.pending:
             raise HTTPException(*ERRORS["busy"])
         if len(self.pending) >= 4:

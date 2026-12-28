@@ -1,6 +1,8 @@
+import type { Feature } from './capabilities';
+
 export type Input = 'camera' | 'microphone';
 type DeviceSetting = { enabled: boolean; deviceId: string };
-export type Settings = { name: string } & Record<Input, DeviceSetting>;
+export type Settings = { name: string; trusted: boolean; access: Partial<Record<Feature,boolean>> } & Record<Input, DeviceSetting>;
 export type Capture = {
   type: 'image' | 'audio' | 'video';
   duration: number | null;
@@ -19,15 +21,17 @@ function readDevice(value?: Partial<DeviceSetting> | string): DeviceSetting {
 }
 
 export function defaultSettings(): Settings {
-  return { name: '', camera: readDevice(), microphone: readDevice() };
+  return { name: '', trusted: false, access: {}, camera: readDevice(), microphone: readDevice() };
 }
 
 export function loadSettings(): Settings {
-  let saved: Partial<{ name: string } & Record<Input, DeviceSetting | string>> = {};
+  let saved: Partial<{ name: string; access: Settings['access'] } & Record<Input, DeviceSetting | string>> = {};
   try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch {}
   const suffix = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0').slice(0, 6);
   const settings = {
     name: typeof saved.name === 'string' && saved.name.trim() ? saved.name.trim().slice(0, 64) : 'Viewer ' + suffix,
+    trusted: false, // Approval lasts for this open tab only.
+    access: saved.access && typeof saved.access === 'object' ? saved.access : {},
     camera: readDevice(saved.camera),
     microphone: readDevice(saved.microphone)
   };
@@ -35,6 +39,17 @@ export function loadSettings(): Settings {
     try { localStorage.setItem(storageKey, JSON.stringify(settings)); } catch {}
   }
   return settings;
+}
+
+export function browserIdentity() {
+  const key = 'portal.identity';
+  const generated = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved && /^[a-f0-9]{64}$/.test(saved)) return saved;
+    localStorage.setItem(key, generated);
+  } catch { /* Ephemeral identity when storage is unavailable. */ }
+  return generated;
 }
 
 export function device(id: string): MediaTrackConstraints | boolean {

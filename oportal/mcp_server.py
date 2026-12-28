@@ -20,6 +20,7 @@ from pydantic import Field
 from starlette.applications import Starlette
 
 from .media import MediaRequest, MediaType
+from .trusted import OriginIsolation
 
 
 def stdio(url: str, key: str) -> None:
@@ -73,10 +74,8 @@ def http_app() -> Starlette:
         type: MediaType, viewer: str | None = None,
         duration: Annotated[float | None, Field(gt=0, le=30)] = None, audio: bool = False,
     ) -> ToolResult:
-        """Activate the selected viewer's camera or microphone for a fresh image, audio or video.
-        Use a viewer ID or unique name from get_portal if ambiguous. Recordings default to 5 seconds.
-        Set audio=true for video with sound. Read the video resource once within 60 seconds.
-        """
+        """Capture image, audio or video from enabled viewer inputs. Specify viewer if ambiguous.
+        Recordings default to 5s (max 30). Use audio=true for sound on video. Read video once within 60s."""
         data = MediaRequest(type=type, viewer=viewer, duration=duration, audio=audio)
         if type == "video":
             if video_slots.locked():
@@ -139,5 +138,6 @@ def http_app() -> Starlette:
         path="/mcp", stateless_http=True,
         max_request_body_size=max(encoded_limit, MAX_HTML_MB * 1_000_000) + 65536,
     )
+    http.add_middleware(OriginIsolation)
     http.mount("/", app)
     return http

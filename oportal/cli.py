@@ -1,3 +1,4 @@
+import json
 import os
 import secrets
 import tomllib
@@ -112,6 +113,8 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
 
     if no_persist:
         os.environ["PORTAL_PERSIST"] = "0"
+    if "webhooks" in settings and "PORTAL_WEBHOOKS" not in os.environ:
+        os.environ["PORTAL_WEBHOOKS"] = json.dumps(settings["webhooks"])
     os.environ["PORTAL_KEY"] = api_key
     from .main import PortalServer, app
 

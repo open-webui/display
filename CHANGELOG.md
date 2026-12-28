@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-27
+
+### Added
+
+- Target a viewer by name or persistent ID. Run independent named overlays alongside the main screen.
+- Return JavaScript results through `set_portal`, publish state with `portal.updateState()` and wait for changes with `get_portal`.
+- Wake agent runtimes on state changes through authenticated SSE or signed outgoing webhooks.
+- Discover viewer capabilities and configure device access. Trusted mode allows native Web APIs on a dedicated origin with explicit, revocable session approval. Ordinary content remains sandboxed.
+- Upload audio for playback with browser media APIs.
+
 ## [0.2.1] - 2026-12-27
 
 ### Added

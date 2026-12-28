@@ -14,13 +14,13 @@ from datetime import datetime
 from html import unescape
 from ipaddress import ip_address
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
 import filetype
 import urllib3
 import uvicorn
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Response, Security, UploadFile
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request, Response, Security, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from fastapi.security import APIKeyHeader
@@ -28,7 +28,10 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from .media import FORMATS, MediaRequest, Viewer, ViewerMedia, ViewerReport
+from . import trusted
+from .media import FORMATS, MediaRequest, ViewerMedia
+from .notifications import Notifications, configuration
+from .viewer import MAX_OVERLAYS, Layer, Message, OverlayId, Registration, Session, Target, Viewer, ViewerReport
 
 
 @asynccontextmanager
@@ -54,16 +57,19 @@ async def lifespan(_app: object) -> AsyncIterator[None]:
                 show(data.content, posted + data.duration if data.duration else None, revision)
             except (OSError, ValueError, HTTPException):
                 logging.warning("Could not restore the saved screen")
+    notifications.start()
     try:
         yield
     finally:
+        await notifications.stop()
         if timer:
             timer.cancel()
-        if overlay_timer:
-            overlay_timer.cancel()
+        for tab in list(tabs.values()):
+            tab.close()
 
 
 app = FastAPI(title="Portal", redoc_url=None, lifespan=lifespan)
+app.add_middleware(trusted.OriginIsolation)
 frontend = Path(__file__).with_name("build")
 app.mount("/_app", StaticFiles(directory=frontend / "_app", check_dir=False))
 files = Path(os.getenv("PORTAL_DATA", "data"))
@@ -94,7 +100,7 @@ MAX_PROXY_BYTES = int(os.getenv("MAX_PROXY_MB", "2")) * 1_000_000
 if MAX_PROXY_BYTES < 1:
     raise RuntimeError("MAX_PROXY_MB must be positive")
 
-extensions = os.getenv("ALLOWED_EXTENSIONS", "mp4,png,jpg,jpeg,gif,webp")
+extensions = os.getenv("ALLOWED_EXTENSIONS", "mp4,png,jpg,jpeg,gif,webp,mp3,m4a,wav,ogg,flac,aac")
 allowed = {ext.strip().lower().lstrip(".") for ext in extensions.split(",")}
 if not all(re.fullmatch(r"[a-z0-9]+", ext) for ext in allowed):
     raise RuntimeError("ALLOWED_EXTENSIONS must be a comma-separated list of file extensions")
@@ -105,16 +111,15 @@ if not KEY:
     raise RuntimeError("Set PORTAL_KEY before starting Portal")
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="Server PORTAL_KEY")
+notifications = Notifications(configuration(os.getenv("PORTAL_WEBHOOKS", "[]")))
 timer: asyncio.TimerHandle | None = None
 current: str | None = None
 current_revision: int | None = None
 live_data: dict[str, Any] | None = None
 page_version = 0
-data_version = 0
 displayed_files: set[str] = set()
-overlay_files: set[str] = set()
-overlay_timer: asyncio.TimerHandle | None = None
-pending_overlays: dict[str, ServerSentEvent] = {}
+tabs: dict[str, Session] = {}
+revision = time.time_ns() // 1000
 changed = asyncio.Event()
 history_changed = asyncio.Event()
 stopping = False
@@ -125,8 +130,11 @@ class PortalServer(uvicorn.Server):
         # Uvicorn waits for HTTP streams to finish before running lifespan shutdown.
         global stopping
         stopping = True
+        notifications.close_streams()
         if timer:
             timer.cancel()
+        for tab in list(tabs.values()):
+            tab.close()
         changed.set()
         history_changed.set()
         await super().shutdown(sockets)
@@ -154,20 +162,44 @@ async def index(request: Request) -> FileResponse:
     })
 
 
-def notify_viewers() -> None:
-    global changed
+def notify_viewers() -> int:
+    global changed, revision
+    revision += 1
     changed.set()
     changed = asyncio.Event()
+    return revision
 
 
 media = ViewerMedia(notify_viewers)
 viewers = media.viewers
 
 
-@app.post("/viewers/{id}", include_in_schema=False, status_code=204, max_body_size=1024)
-async def update_viewer(id: str, viewer: ViewerReport) -> Response:
-    media.report(id, viewer)
-    return Response(status_code=204)
+@app.post("/viewers/{id}", include_in_schema=False, max_body_size=128 * 1024)
+async def update_viewer(id: str, viewer: Registration | Message, request: Request) -> Response:
+    tab = tabs.get(id)
+    if tab is None:
+        raise HTTPException(404, "Viewer disconnected")
+    if isinstance(viewer, Message):
+        if not viewers[id] or not viewers[id].screen:
+            raise HTTPException(403, "Screen disabled")
+        state = tab.message(viewer)
+        if state is not None:
+            return Response(json.dumps(state), media_type="application/json", headers={"Cache-Control": "no-store"})
+        return Response(status_code=204)
+    if not trusted.is_viewer(request) or not viewer.screen:
+        viewer.trusted = False
+    if not viewer.trusted:
+        viewer.capabilities.trusted = dict.fromkeys(viewer.capabilities.trusted, "disabled")
+    previous = viewers[id]
+    info = media.report(id, ViewerReport(**viewer.model_dump(exclude={"identity"})), viewer.identity)
+    if previous and ((previous.screen and not info.screen) or (previous.trusted and not info.trusted)):
+        tab.revoke(screen=info.screen)
+    elif info != previous:
+        tab.changed()
+    headers = {"X-Viewer-Id": info.id}
+    if trusted.is_viewer(request):
+        headers["X-Portal-Trusted-Origin"] = trusted.TRUSTED
+    return Response(status_code=204, headers=headers)
 
 
 @app.post("/viewers/{id}/media", include_in_schema=False, status_code=204)
@@ -179,38 +211,57 @@ async def no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
+async def agent_subscription(
+    agent: bool = False, viewer: bool = False, target: Target | None = None,
+    key: Annotated[list[str] | None, Query()] = None,
+    last_event_id: Annotated[str | None, Header()] = None,
+    api_key: str | None = Security(api_key_header),
+):
+    # Check credentials before the streaming response commits a 200 status.
+    if agent:
+        await verify_api_key(api_key)
+        if viewer:
+            raise HTTPException(400, "Choose an agent or viewer subscription")
+        return notifications.subscribe(target, key or [], last_event_id)
+    if target or key:
+        raise HTTPException(400, "Filters require agent=true")
+
+
 @app.get("/events", include_in_schema=False, response_class=EventSourceResponse, dependencies=[Depends(no_store)])
-async def events(viewer: bool = False) -> AsyncIterator[ServerSentEvent]:
+async def events(
+    viewer: bool = False,
+    subscription: Annotated[AsyncIterator[ServerSentEvent] | None, Depends(agent_subscription)] = None,
+) -> AsyncIterator[ServerSentEvent]:
+    if subscription is not None:
+        async for event in subscription:
+            yield event
+        return
     client = secrets.token_urlsafe(16)
+    tab = None
     if viewer:
         viewers[client] = None
-    seen = seen_data = -1
+        tab = tabs[client] = Session(client, notify_viewers, Layer(current, live_data),
+                                     lambda *args: notifications.publish(viewers.get(client), *args))
+    seen = -1
     media_token = None
     try:
         while not stopping:
             event = changed
-            if seen != page_version:
-                seen = page_version
-                seen_data = data_version
-                if viewer:
-                    yield ServerSentEvent(id=client, data={"content": current, "data": live_data})
-                else:
-                    yield ServerSentEvent(raw_data=json.dumps(current))
-            elif viewer and seen_data != data_version:
-                seen_data = data_version
-                yield ServerSentEvent(event="data", data=live_data)
-            if client in pending_overlays:
-                yield pending_overlays.pop(client)
-            if viewer:
+            if tab:
+                for update in tab.events():
+                    yield update
                 media_token, update = media.event(client, media_token)
                 if update:
                     yield update
+            elif seen != page_version:
+                seen = page_version
+                yield ServerSentEvent(raw_data=json.dumps(current))
             await event.wait()
     finally:
-        media.disconnect(client)
-        pending_overlays.pop(client, None)
-        if not viewers and overlay_timer:
-            send_overlay(None)
+        if tab:
+            tabs.pop(client, None)
+            tab.close()
+            media.disconnect(client)
 
 
 @app.get("/proxy", include_in_schema=False)
@@ -281,12 +332,31 @@ class ScreenContent(BaseModel, extra="forbid"):
 
 
 class PortalRequest(ScreenContent):
-    """Replace the screen or send a temporary overlay to connected viewers."""
+    """Send HTML to a screen or an independent overlay."""
 
-    overlay: bool = Field(
-        default=False, strict=True,
-        description="Show over the running screen without saving or replaying. Set content to null to dismiss only the overlay."
-    )
+    duration: float | None = Field(None, ge=0, strict=True, allow_inf_nan=False,
+                                   description="Seconds. Overlays default to 10, zero keeps an overlay active.")
+    viewer: Target | None = None
+    overlay: bool = Field(False, strict=True)
+    overlay_id: OverlayId | None = Field(None, description="Name to create, replace or clear with overlay=true.")
+    id: OverlayId | None = Field(None, json_schema_extra={"deprecated": True}, description="Legacy alias for overlay_id.")
+    wait: bool = Field(False, strict=True, description="Wait for portal.resolve(value) or portal.reject(message).")
+    timeout: float = Field(30, gt=0, le=120, strict=True, allow_inf_nan=False)
+    trusted: bool = Field(False, strict=True, description="Request native APIs on a dedicated origin. Requires viewer opt-in and an explicit target.")
+
+    @model_validator(mode="after")
+    def check_layer(self):
+        if self.id is not None:
+            if self.overlay_id is not None and self.overlay_id != self.id:
+                raise ValueError("Conflicting overlay_id and id")
+            self.overlay_id = self.id
+        if not self.overlay and (self.overlay_id is not None or self.duration == 0):
+            raise ValueError("overlay_id and duration zero require overlay=true")
+        if self.content is None and self.wait:
+            raise ValueError("Cannot wait while clearing")
+        if self.trusted and (not self.viewer or self.content is None):
+            raise ValueError("Trusted applications require a viewer and content")
+        return self
 
 
 ScreenTitle = Annotated[str, Field(pattern=r"\S", max_length=120, description="Name in the saved screens list.")]
@@ -339,18 +409,47 @@ def read_revision(revision: int) -> SavedScreen:
 class PortalState(BaseModel):
     content: str | None = Field(description="HTML currently on screen, or null when idle.")
     data: dict[str, Any] | None = Field(description="Latest JSON object for this page, or null before its first update.")
-    viewers: list[Viewer] = Field(description="Connected browser viewports. Empty when no viewers are connected.")
+    revision: int = Field(description="Pass as since to wait for changes in the same scope.")
+    viewers: list[Viewer] = Field(description="Connected viewers, capabilities, active overlay IDs and state.")
 
 
 class Success(BaseModel):
     ok: bool = Field(description="True when the server accepted the request.")
 
 
+class ApplicationResult(BaseModel):
+    ok: bool | None = None
+    result: Any = None
+
+
 @app.get("/portal", dependencies=[Depends(verify_api_key)], operation_id="get_portal")
-async def get_portal(response: Response) -> PortalState:
-    """Read HTML, latest data and connected viewers. Use viewer IDs, names and enabled inputs for get_portal_media."""
+async def get_portal(response: Response, request: Request, viewer: Target | None = None,
+                     include: Literal["capabilities"] | None = None,
+                     since: Annotated[int | None, Field(ge=0)] = None,
+                     timeout: Annotated[float, Field(ge=0, le=60, allow_inf_nan=False)] = 30) -> PortalState:
+    """Read screens and viewer state. Target a viewer by ID or name. Use include=capabilities for full
+    status or since=revision to wait for changes."""
     response.headers["Cache-Control"] = "no-store"
-    return PortalState(content=current, data=live_data, viewers=[v for v in viewers.values() if v is not None])
+    target = tabs[media.target(viewer)] if viewer else None
+    deadline = time.monotonic() + timeout
+    while True:
+        if target and target.client not in tabs:
+            raise HTTPException(404, "Viewer disconnected")
+        version = target.revision if target else revision
+        remaining = deadline - time.monotonic()
+        if since != version or remaining <= 0 or stopping:
+            break
+        wake = changed
+        if await request.is_disconnected():
+            raise HTTPException(499, "Caller disconnected")
+        try:
+            await asyncio.wait_for(wake.wait(), min(remaining, 1))
+        except TimeoutError:
+            pass
+    screen = target.layers.get(None) if target else None
+    return PortalState(content=screen.content if screen else current, data=screen.data if screen else live_data,
+                       revision=version, viewers=[tabs[k].describe(v, detailed=include == "capabilities") for k, v in viewers.items()
+                                                  if v and (not target or k == target.client)])
 
 
 @app.post(
@@ -365,35 +464,27 @@ async def get_portal_media(data: MediaRequest, request: Request) -> Response:
     return Response(body, media_type=mime, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
-proxy_hint = "The live data proxy is disabled."
-if proxy_hosts:
-    proxy_hint = (
-        "If CORS blocks a public HTTPS feed, use fetch('/proxy?url=' + encodeURIComponent(url)) "
-        "in the HTML. Keep credentials out of the page."
-    )
-    if "*" not in proxy_hosts:
-        proxy_hint += f" Allowed hosts: {', '.join(sorted(proxy_hosts))}."
-
-
 @app.post(
     "/portal/data", dependencies=[Depends(verify_api_key)], operation_id="set_portal_data",
     max_body_size=MAX_HTML_MB * 1_000_000,
-    description=(
-        "Push agent-provided data to the current page. For a public feed, prefer fetch(url) in the HTML. "
-        f"{proxy_hint} "
-        "First call set_portal with HTML that defines portal.ondata = data => render(data). "
-        "Each call replaces portal.data and runs the callback without reloading or resetting the timer. "
-        "New viewers receive the latest object. It resets to null on page replacement, clear or server restart."
-    ),
+    description="Replace portal.data and trigger portal.ondata without reloading. Use overlay_id for overlays.",
 )
 async def set_portal_data(data: Annotated[dict[str, Any], Body(
-    description="Complete JSON object for the current page.", examples=[{"temperature": 24}]
-)]) -> Success:
-    global live_data, data_version
-    if current is None:
-        raise HTTPException(409, "Set screen content before sending data")
-    live_data = data
-    data_version += 1
+    description="Complete JSON object. Use viewer and overlay_id query parameters for routing.", examples=[{"temperature": 24}]
+)], viewer: Target | None = None, overlay_id: OverlayId | Literal[""] | None = None) -> Success:
+    global live_data
+    targets = [tabs[media.target(viewer)]] if viewer else list(tabs.values())
+    layers = [(t, t.layers.get(overlay_id)) for t in targets]
+    broadcast = not viewer and overlay_id is None
+    if broadcast and current is not None:
+        live_data = data
+    elif not any(layer and layer.content is not None for _, layer in layers):
+        raise HTTPException(409, "Set matching content before sending data")
+    for tab, layer in layers:
+        if layer and layer.content is not None:
+            layer.data = data
+            layer.data_version += 1
+            tab.changed()
     notify_viewers()
     return Success(ok=True)
 
@@ -510,64 +601,60 @@ async def clear_portal_history() -> Success:
 
 @app.post(
     "/portal",
-    operation_id="set_portal",
+    operation_id="set_portal", response_model_exclude_unset=True,
     dependencies=[Depends(verify_api_key)],
     max_body_size=MAX_HTML_MB * 1_000_000,
     description=(
-        "Replace the screen with HTML. Set duration in seconds to clear it automatically. "
-        "Set overlay=true to send temporary HTML in a transparent, click-through layer to connected viewers only. "
-        "It replaces any previous overlay, expires after duration (default 10 seconds), and is never saved or replayed. "
-        "Use overlay=true with null content to dismiss it. The underlying page, timer and data are unchanged. "
-        "Send null as content to clear. Check get_portal for viewer sizes. "
-        f"Prefer direct URLs or fetch(url) in the page so it updates independently. {proxy_hint} "
-        "Only use set_portal_data for agent-pushed updates. In the HTML, assign portal.ondata = data => render(data) "
-        "to receive the latest object and future updates. Read portal.data at any time, initially null. "
-        f"Replacing HTML resets data. Raw text/html stays until replaced. Maximum request size: {MAX_HTML_MB} MB."
+        "Show sandboxed HTML or clear with null. Target a viewer by ID or name, or broadcast. "
+        "Use overlay=true for a click-through overlay, optionally named with overlay_id. "
+        "Use wait=true for one viewer's result. Trusted mode requires viewer opt-in."
     ),
     openapi_extra={"requestBody": {"content": {
         "text/html": {"schema": {"type": "string"}, "example": "<h1>Hello</h1>"}
     }}},
 )
-async def set_portal(data: Annotated[PortalRequest, Body(openapi_examples={
+async def set_portal(request: Request, data: Annotated[PortalRequest, Body(openapi_examples={
     "single": {"summary": "Show HTML", "value": {"content": "<h1>Hello</h1>"}},
     "timed": {"summary": "Show for 10 seconds", "value": {"content": "<h1>Ready</h1>", "duration": 10}},
     "overlay": {"summary": "Show a temporary reminder", "value": {
-        "overlay": True, "duration": 10,
+        "overlay": True, "overlay_id": "reminder", "duration": 10,
         "content": "<div style='position:fixed;bottom:5%;right:3%;padding:1em;background:#222;color:white'>Meeting in 5 minutes</div>"
     }},
-    "dismiss": {"summary": "Dismiss the overlay", "value": {"overlay": True, "content": None}},
-})]) -> Success:
-    if data.overlay:
-        send_overlay(data.content, data.duration)
-        return Success(ok=True)
+    "dismiss": {"summary": "Dismiss the overlay", "value": {"overlay": True, "overlay_id": "reminder", "content": None}},
+})]) -> ApplicationResult:
+    if data.viewer or data.overlay or data.wait:
+        targets = [tabs[media.target(data.viewer)]] if data.viewer or data.wait else list(tabs.values())
+        key = (data.overlay_id or "") if data.overlay else None
+        if data.trusted and (not trusted.TRUSTED or not viewers[targets[0].client].trusted):
+            raise HTTPException(403, "Trusted mode disabled")
+        if data.content is not None:
+            if any(key not in t.layers and len(t.layers) - 1 >= MAX_OVERLAYS for t in targets):
+                raise HTTPException(409, "Too many overlays")
+            if (data.viewer or data.wait) and not viewers[targets[0].client].screen:
+                raise HTTPException(403, "Screen disabled")
+        duration = data.duration
+        if data.overlay and duration is None:
+            duration = 0 if data.wait else 10
+        files_used = linked_files(data.content)
+        for tab in targets:
+            if data.content is not None and viewers[tab.client] and not viewers[tab.client].screen:
+                continue
+            layer = Layer(data.content, trusted=data.trusted, files=files_used, targeted=True)
+            if data.wait:
+                layer.result = asyncio.get_running_loop().create_future()
+            tab.replace(key, layer, duration)
+            if data.wait:
+                return ApplicationResult(result=await tab.wait(key, layer, data.timeout, request))
+        return ApplicationResult(ok=True)
     revision = None
     if data.content is not None:
         revision = save_revision(SavedScreen(content=data.content, duration=data.duration), publish=True).id
     activate(revision, data)
-    return Success(ok=True)
+    return ApplicationResult(ok=True)
 
 
 def linked_files(content: str | None) -> set[str]:
     return {unquote(path) for path in re.findall(r"""/files/([^/?"'`#<>()\r\n]+)""", content or "")}
-
-
-def send_overlay(content: str | None, duration: float | None = None) -> None:
-    global overlay_timer
-    if overlay_timer:
-        overlay_timer.cancel()
-        overlay_timer = None
-    overlay_files.clear()
-    if not viewers:
-        return
-
-    # Only current connections get the event. Each drops its copy on delivery.
-    if content is not None:
-        duration = duration or 10
-        overlay_files.update(linked_files(content))
-        overlay_timer = asyncio.get_running_loop().call_later(duration, send_overlay, None)
-    event = ServerSentEvent(event="overlay", data={"content": content, "duration": duration})
-    pending_overlays.update(dict.fromkeys(viewers, event))
-    notify_viewers()
 
 
 def activate(revision: int | None, data: ScreenContent) -> None:
@@ -580,7 +667,7 @@ def activate(revision: int | None, data: ScreenContent) -> None:
     show(data.content, time.time() + data.duration if data.duration else None, revision)
 
 
-def show(content: str | None, expires_at: float | None = None, revision: int | None = None) -> None:
+def show(content: str | None, expires_at: float | None = None, revision: int | None = None, *, expiry: bool = False) -> None:
     global current, current_revision, displayed_files, live_data, page_version, timer
     if timer:
         timer.cancel()
@@ -588,7 +675,7 @@ def show(content: str | None, expires_at: float | None = None, revision: int | N
     if expires_at is not None:
         remaining = expires_at - time.time()
         if remaining > 0:
-            timer = asyncio.get_running_loop().call_later(remaining, show, None)
+            timer = asyncio.get_running_loop().call_later(remaining, lambda: show(None, expiry=True))
         else:
             content = None
 
@@ -596,6 +683,9 @@ def show(content: str | None, expires_at: float | None = None, revision: int | N
     current_revision = revision if content is not None else None
     live_data = None
     page_version += 1
+    for tab in tabs.values():
+        if not expiry or not tab.layers[None].targeted:
+            tab.replace(None, Layer(content))
     displayed_files = linked_files(current)
     notify_viewers()
     notify_history()
@@ -638,7 +728,9 @@ Filename = Annotated[str, PathParam(description="Stored filename returned by POS
 )
 async def download_file(name: Filename, request: Request, api_key: str | None = Security(api_key_header)) -> FileResponse:
     """Remote viewers can read media linked in the current HTML. Other downloads require the API key."""
-    if not is_local(request) and name not in displayed_files and name not in overlay_files:
+    if not is_local(request) and name not in displayed_files and not any(
+        name in layer.files for tab in tabs.values() for layer in tab.layers.values()
+    ):
         await verify_api_key(api_key)
     return FileResponse(file_path(name), headers={"Cache-Control": "no-store"})
 

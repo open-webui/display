@@ -1,25 +1,63 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import logo from '$lib/open-webui.png';
-  import portal from '$lib/portal.html?raw';
+  import { initial, monitorCapture, type Capabilities, type Discovery } from '$lib/capabilities';
+  import Application from '$lib/Application.svelte';
+  import { report, trustedOrigin, type Layer, type Info } from '$lib/application';
   import Standby from '$lib/Standby.svelte';
   import ViewerSettings from '$lib/ViewerSettings.svelte';
-  import { defaultSettings, loadSettings, storageKey, type Capture, type Settings } from '$lib/media';
+  import { browserIdentity, defaultSettings, loadSettings, storageKey, type Capture, type Settings } from '$lib/media';
   import { startCapture } from '$lib/capture.svelte';
   import Recording from '$lib/Recording.svelte';
 
-  let html = $state<string | null>(null);
-  let overlay = $state<{ content: string } | null>(null);
-  let revision = $state(0);
+  let screen = $state.raw<Layer>();
+  let overlays = $state.raw<Layer[]>([]);
+  const timers = new Map<string, number>();
+  const applications: Record<string, Application | undefined> = {};
+  let origin = $state('');
+  // Share only this browser's acknowledged state, without putting values on public SSE.
+  const observations = new SvelteMap<string, object>();
+  function publish(token: string, state?: object) {
+    if (state) observations.set(token, state);
+    else observations.delete(token);
+  }
+  const snapshot = $derived.by(() => {
+    const visible = Object.create(null);
+    const trusted = Object.create(null);
+    for (const layer of screen ? [screen, ...overlays] : overlays) {
+      const value = observations.get(layer.token);
+      if (!layer.trusted) Object.assign(visible, value);
+      Object.assign(trusted, value);
+    }
+    return {public: visible, trusted};
+  });
+  let capabilities = $state.raw<Discovery>({capture: {}, sandboxed: initial('unknown'), trusted: initial('disabled')});
+  function discover(context: keyof Discovery, value: Partial<Capabilities>) {
+    if (JSON.stringify(capabilities[context]) === JSON.stringify(value)) return;
+    capabilities = {...capabilities, [context]: value};
+    reportViewer();
+  }
   let status = $state('Connecting');
   let dark = $state(false);
-  let frame = $state<HTMLIFrameElement>();
-  let viewerId = '';
+  let viewerId = $state('');
+  let info = $state.raw<Info>();
+  let identity = '';
   let preferences = $state(defaultSettings());
   let settings: ViewerSettings;
   let active = $state.raw<ReturnType<typeof startCapture>>();
-  let ready = false;
-  let pendingData: object | null = null;
+  let reports = Promise.resolve();
+  let reportVersion = 0;
+  let retry: number | undefined;
+  let stream: EventSource;
+
+  function reconnect() {
+    stream.close();
+    disconnect();
+    status = 'Reconnecting';
+    retry = window.setTimeout(connectViewer, 2000);
+  }
+
   let timer: number;
   let idle = false;
   let lastX: number;
@@ -31,14 +69,37 @@
     showCursor();
   }
 
+  function endTrusted() {
+    // Destroy the browsing context locally, even if the server is unavailable.
+    for (const layer of overlays) if (layer.trusted) removeOverlay(layer.token);
+    if (screen?.trusted) screen = undefined;
+    preferences.trusted = false;
+    capabilities = {...capabilities, trusted: initial('disabled')};
+  }
+
   function apply(value: Settings) {
     active?.cancel('cancelled');
+    if (!origin || document.hidden) value.trusted = false;
+    if (preferences.trusted && (!value.trusted || value.camera.enabled !== preferences.camera.enabled ||
+      value.microphone.enabled !== preferences.microphone.enabled ||
+      JSON.stringify(value.access) !== JSON.stringify(preferences.access))) {
+      endTrusted();
+      // A changed allowlist must take effect on a fresh browsing context.
+      // Drop previous trusted applications before advertising new grants.
+      if (value.trusted) reportViewer();
+    }
+    if (value.trusted && !preferences.trusted)
+      capabilities = {...capabilities, trusted: initial('unknown')};
     preferences = value;
     reportViewer();
   }
 
   function visibility() {
-    if (document.hidden) active?.cancel('cancelled');
+    if (document.hidden) {
+      settings?.dismiss();
+      active?.cancel('cancelled');
+      endTrusted();
+    }
     reportViewer();
   }
 
@@ -46,14 +107,41 @@
     if (!event.key || event.key === storageKey) apply(loadSettings());
   }
 
+  function removeOverlay(token: string) {
+    clearTimeout(timers.get(token));
+    timers.delete(token);
+    overlays = overlays.filter(layer => layer.token !== token);
+  }
+
+  function stopOverlay(token: string) {
+    removeOverlay(token);
+    void report(viewerId, token, 'stop').catch(() => {});
+  }
+
+  function disconnect() {
+    clearTimeout(retry);
+    reportVersion++;
+    reports = Promise.resolve();
+    active?.cancel('cancelled');
+    endTrusted();
+    origin = '';
+    timers.forEach(id => clearTimeout(id));
+    timers.clear();
+    overlays = [];
+    observations.clear();
+    info = undefined;
+    viewerId = '';
+    screen = undefined;
+  }
+
   function setIdle(hidden: boolean) {
-    if (hidden && (active || settings?.isOpen())) {
+    if (hidden && (active || preferences.trusted || settings?.isOpen())) {
       timer = window.setTimeout(() => setIdle(true), 3000);
       return;
     }
     idle = hidden;
     document.documentElement.toggleAttribute('data-portal-idle', hidden);
-    frame?.contentWindow?.postMessage({ portalIdle: hidden }, '*');
+    if (screen) applications[screen.token]?.windowRef()?.postMessage({ portalIdle: hidden }, '*');
   }
 
   function showCursor(event?: Pick<PointerEvent, 'type' | 'screenX' | 'screenY'>) {
@@ -68,33 +156,96 @@
   }
 
   function onMessage(event: MessageEvent) {
-    if (!frame || event.source !== frame.contentWindow) return;
+    if (!screen || event.source !== applications[screen.token]?.windowRef()) return;
     if (event.data?.portalPointer) showCursor(event.data.portalPointer);
-    if (event.data === 'portal:ready') {
-      ready = true;
-      setIdle(idle);
-      if (pendingData) {
-        frame.contentWindow?.postMessage({ portalData: pendingData }, '*');
-        pendingData = null;
-      }
-    }
+    if (event.data === 'portal:ready') setIdle(idle);
   }
 
   function reportViewer() {
     if (!viewerId) return;
+    clearTimeout(retry);
+    const version = ++reportVersion;
+    const client = viewerId;
     const available = !document.hidden && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
-    void fetch('/viewers/' + viewerId, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: preferences.name,
-        camera: available && preferences.camera.enabled,
-        microphone: available && preferences.microphone.enabled,
-        width: Math.max(1, innerWidth), height: Math.max(1, innerHeight),
-        fullscreen: !!document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches,
-        theme: dark ? 'dark' : 'light'
-      })
-    }).catch(() => {});
+    const capture = {
+      camera: available && preferences.camera.enabled ? capabilities.capture.camera ?? 'unknown' : 'disabled' as const,
+      microphone: available && preferences.microphone.enabled ? capabilities.capture.microphone ?? 'unknown' : 'disabled' as const
+    };
+    const snapshot = {
+      capabilities: {
+        capture,
+        sandboxed: capabilities.sandboxed,
+        trusted: preferences.trusted ? capabilities.trusted : initial('disabled')
+      },
+      name: preferences.name,
+      camera: available && preferences.camera.enabled && capture.camera !== 'denied',
+      microphone: available && preferences.microphone.enabled && capture.microphone !== 'denied',
+      trusted: !!origin && preferences.trusted && !document.hidden,
+      screen: true,
+      // Compatibility field for playback support, independent of output permissions.
+      speaker: typeof Audio === 'function',
+      width: Math.max(1, innerWidth), height: Math.max(1, innerHeight),
+      fullscreen: !!document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches,
+      theme: dark ? 'dark' : 'light'
+    };
+    reports = reports.then(async () => {
+      if (client !== viewerId) return;
+      const response = await fetch('/viewers/' + client, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...snapshot, identity }), signal: AbortSignal.timeout(10000)
+      });
+      if (client !== viewerId) return;
+      // The server no longer knows this SSE connection. A new stream supplies a fresh ID.
+      if (response.status === 404 || response.status === 410) return reconnect();
+      const id = response.headers.get('X-Viewer-Id')?.trim();
+      if (!response.ok || !id) throw Error('Viewer registration failed');
+      if (version !== reportVersion) return;
+      origin = trustedOrigin(response.headers.get('X-Portal-Trusted-Origin'));
+      if (!origin) endTrusted();
+      info = { ...snapshot, id };
+      status = 'Connected';
+    }).catch(() => {
+      if (version !== reportVersion) return;
+      status = 'Reconnecting';
+      retry = window.setTimeout(reportViewer, 2000);
+    });
+  }
+
+  function connectViewer() {
+    stream = new EventSource('/events?viewer=true');
+    stream.onerror = reconnect;
+    stream.addEventListener('media', event => {
+      active?.cancel();
+      const job: Capture | null = JSON.parse(event.data);
+      if (!job || !viewerId) return;
+      active = startCapture(viewerId, job, preferences, () => active = undefined);
+      if (document.hidden || !window.isSecureContext || settings.isOpen()) active.cancel('denied');
+      showCursor();
+    });
+    stream.addEventListener('overlay', event => {
+      const layer: Layer = JSON.parse(event.data);
+      const old = overlays.find(item => item.id === layer.id);
+      if (old) removeOverlay(old.token);
+      if (layer.content === null || (layer.trusted && !preferences.trusted)) return;
+      overlays = [...overlays, layer];
+      if (layer.duration && layer.duration * 1000 <= 2147483647)
+        timers.set(layer.token, window.setTimeout(() => removeOverlay(layer.token), layer.duration * 1000));
+    });
+    stream.addEventListener('overlay-data', event => {
+      const {id, data} = JSON.parse(event.data);
+      overlays = overlays.map(item => item.id === id ? {...item, data} : item);
+    });
+    stream.onmessage = event => {
+      if (viewerId !== event.lastEventId) {
+        viewerId = event.lastEventId;
+        reportViewer();
+      }
+      const layer = JSON.parse(event.data);
+      screen = layer.content === null || (layer.trusted && !preferences.trusted) ? undefined : layer;
+    };
+    stream.addEventListener('data', event => {
+      if (screen) screen = { ...screen, data: JSON.parse(event.data) };
+    });
   }
 
   function toggleTheme() {
@@ -140,53 +291,11 @@
     dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
     document.documentElement.classList.toggle('dark', dark);
 
+    const cleanupCapture = monitorCapture(value => discover('capture', value));
+    identity = browserIdentity();
     preferences = loadSettings();
     showCursor();
-    const stream = new EventSource('/events?viewer=true');
-    let overlayTimer: number;
-    function dismissOverlay() {
-      clearTimeout(overlayTimer);
-      overlay = null;
-    }
-    stream.onopen = () => status = 'Connected';
-    stream.onerror = () => {
-      dismissOverlay();
-      active?.cancel();
-      viewerId = '';
-      status = 'Reconnecting';
-    };
-    stream.addEventListener('media', event => {
-      active?.cancel();
-      const job: Capture | null = JSON.parse(event.data);
-      if (!job || !viewerId) return;
-      active = startCapture(viewerId, job, preferences, () => active = undefined);
-      if (document.hidden || !window.isSecureContext || settings.isOpen()) active.cancel('denied');
-      showCursor();
-    });
-    stream.addEventListener('overlay', event => {
-      dismissOverlay();
-      const { content, duration } = JSON.parse(event.data);
-      if (content === null) return;
-      overlay = { content };
-      // Expire locally even if the connection stalls before the server clears it.
-      if (duration * 1000 <= 2147483647) overlayTimer = window.setTimeout(dismissOverlay, duration * 1000);
-    });
-    stream.onmessage = event => {
-      if (viewerId !== event.lastEventId) {
-        viewerId = event.lastEventId;
-        reportViewer();
-      }
-      const { content, data } = JSON.parse(event.data);
-      ready = false;
-      pendingData = null;
-      html = content === null ? null : portal.replace('__DATA__', encodeURIComponent(JSON.stringify(data))) + content;
-      revision++;
-    };
-    stream.addEventListener('data', event => {
-      const data = JSON.parse(event.data);
-      if (ready) frame?.contentWindow?.postMessage({ portalData: data }, '*');
-      else pendingData = data;
-    });
+    connectViewer();
     let resizeTimer: number;
     function resize() {
       clearTimeout(resizeTimer);
@@ -194,17 +303,22 @@
     }
     window.addEventListener('resize', resize);
     function pageHide() {
-      active?.cancel('cancelled');
-      dismissOverlay();
+      disconnect();
+      stream.close();
     }
+    function pageShow(event: PageTransitionEvent) {
+      if (event.persisted) location.reload();
+    }
+    window.addEventListener('pageshow', pageShow);
     window.addEventListener('pagehide', pageHide);
     window.addEventListener('storage', storage);
     document.addEventListener('visibilitychange', visibility);
     document.addEventListener('fullscreenchange', reportViewer);
     return () => {
       stream.close();
-      dismissOverlay();
-      active?.cancel();
+      cleanupCapture();
+      disconnect();
+      window.removeEventListener('pageshow', pageShow);
       window.removeEventListener('pagehide', pageHide);
       window.removeEventListener('storage', storage);
       document.removeEventListener('visibilitychange', visibility);
@@ -220,35 +334,31 @@
 <svelte:window onpointermove={showCursor} onpointerdown={showCursor} onmessage={onMessage} />
 <svelte:head><title>Portal</title><link rel="icon" href={logo} /></svelte:head>
 
-{#if html === null}
-  <Standby {status} {dark} {toggleTheme} {openSettings} />
-{:else}
-  {#key revision}
-    <iframe class="fixed inset-0 size-full bg-white" title="Agent content"
-      bind:this={frame} sandbox="allow-scripts" srcdoc={html}></iframe>
-  {/key}
+{#if !screen || !info}
+  <Standby {status} {dark} trusted={preferences.trusted} {toggleTheme} {openSettings} />
+{/if}
+{#if info}
+  {#each screen ? [screen, ...overlays] : overlays as layer (layer.token)}
+    {#if !layer.trusted || (origin && preferences.trusted && info.trusted)}
+      <Application bind:this={applications[layer.token]} {layer} client={viewerId} viewer={info} settings={preferences} {publish}
+        snapshot={layer.trusted ? snapshot.trusted : snapshot.public} {origin} />
+    {/if}
+  {/each}
 {/if}
 
-{#if overlay}
-  {#key overlay}
-    <iframe class="pointer-events-none fixed inset-0 z-10 size-full bg-transparent scheme-light-dark" title="Agent overlay"
-      sandbox="allow-scripts" inert srcdoc={'<!doctype html><meta name="color-scheme" content="light dark">' + overlay.content}></iframe>
-  {/key}
-{/if}
-
-<ViewerSettings bind:this={settings} settings={preferences} {apply} />
+<ViewerSettings bind:this={settings} settings={preferences} {overlays} {stopOverlay} {apply} {origin} {discover} {capabilities} theme={dark ? 'dark' : 'light'} />
 
 {#if active}
-  {#key active}
-    <Recording session={active} />
-  {/key}
-{:else if html !== null}
-  <button class="control live-settings fixed top-4 right-4 z-20 bg-white/90 shadow-sm dark:bg-neutral-900/90"
-    onclick={openSettings} aria-label="Viewer settings" title="Viewer settings">
+  <Recording session={active} />
+{/if}
+{#if screen && info}
+  <button class={["control live-settings fixed top-4 right-4 z-20 bg-white/90 shadow-sm dark:bg-neutral-900/90", (preferences.trusted || active) && "sensing"]}
+    onclick={openSettings} aria-label="Viewer settings" title={preferences.trusted ? 'Trusted mode active · Viewer settings' : 'Viewer settings'}>
     <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/settings.svg)]"></span>
+    {#if preferences.trusted}<span class="trust-indicator"><span class="sr-only">Trusted mode active</span></span>{/if}
   </button>
 {/if}
 
 <style>
-  :global(:root[data-portal-idle]) .live-settings:not(:focus-visible) { opacity: 0 }
+  :global(:root[data-portal-idle]) .live-settings:not(.sensing):not(:focus-visible) { opacity: 0 }
 </style>
