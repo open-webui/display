@@ -38,4 +38,4 @@ build-backend = "hatchling.build"
 artifacts = ["/oportal/build"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/oportal", "/CHANGELOG.md", "/src", "/package*.json", "/svelte.config.js", "/tsconfig.json", "/vite.config.ts", "/main.py"]
+include = ["/oportal", "/CHANGELOG.md", "/GUIDE.md", "/src", "/package*.json", "/svelte.config.js", "/tsconfig.json", "/vite.config.ts", "/main.py"]
