@@ -3,6 +3,18 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      // Set the theme before the first paint, even while the app is loading.
+      (() => {
+        let theme;
+        try { theme = localStorage.getItem('theme'); } catch {}
+        const dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('dark', dark);
+      })();
+    </script>
+    <style>
+      html.dark { background: #121212; color-scheme: dark; }
+    </style>
     %sveltekit.head%
   </head>
   <body class="bg-white text-neutral-950 antialiased scheme-light dark:bg-[#121212] dark:text-neutral-100 dark:scheme-dark">

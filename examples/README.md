@@ -1,8 +1,8 @@
 # Portal examples
 
-Eight screens worth leaving on a wall. To see them all running, clone or download the repository and open `examples/index.html` in your browser. No server or API key required.
+Nine screens worth leaving on a wall. To see them all running, clone or download the repository and open `examples/index.html` in your browser. No server or API key required.
 
-Each folder has one standalone HTML file, a Python launcher and a prompt for your agent. The visuals are WebGL models drawn from the data on screen, with no images or libraries. They need a browser with WebGL 2.
+Each folder has one standalone HTML file, a Python launcher and a prompt for your agent. The visuals are WebGL models drawn from the data on screen, with no images or libraries. They need a browser with WebGL 2. The transit board also reads live public feeds.
 
 ## Run an example
 
@@ -41,6 +41,7 @@ Speech services may process audio remotely. Use consenting participants and samp
 | Example | Mode | What to try |
 | --- | --- | --- |
 | [Morning briefing](morning-briefing/) | Screen | Put the forecast, top priority, appointments and a headline under today’s sun. |
+| [Transit board](transit-board/) | Screen | Follow live arrivals, moving trains and service alerts at a station. |
 | [Voice assistant](voice-assistant/) | Trusted | Send a spoken or typed command and hear an agent reply. |
 | [Kitchen assistant](kitchen-assistant/) | Screen | Cook a recipe step by step, time each stage and request a camera check. |
 | [Bedside clock](bedside-clock/) | Screen | Set a local alarm and hear a spoken briefing or a repeating chime. |

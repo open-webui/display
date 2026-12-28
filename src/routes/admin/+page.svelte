@@ -312,9 +312,6 @@
       const width = Number(localStorage.getItem('sidebarWidth'));
       if (width >= minWidth && width <= maxWidth) sidebarWidth = width;
     } catch {}
-    let theme;
-    try { theme = localStorage.getItem('theme'); } catch {}
-    document.documentElement.classList.toggle('dark', theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
     return () => stream?.close();
   });
 </script>
@@ -371,7 +368,7 @@
             aria-label="Viewers" onclick={() => changePage('Viewers')}>
             <span class="glyph mask-[url(iconoir/icons/multi-window.svg)]"></span>Viewers
             {#if access.pending.length}
-              <span class="ms-auto min-w-4 rounded-full bg-base-900 px-1 text-center text-[10px] leading-4 text-white dark:bg-white dark:text-base-900">
+              <span class="ms-auto min-w-4 rounded-full bg-black/[.06] px-1 text-center text-[10px] leading-4 text-base-700 dark:bg-white/[.08] dark:text-base-300">
                 {access.pending.length}
               </span>
             {/if}

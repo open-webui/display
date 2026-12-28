@@ -318,10 +318,7 @@
   });
 
   onMount(() => {
-    let saved = null;
-    try { saved = localStorage.getItem('theme'); } catch {}
-    dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-    document.documentElement.classList.toggle('dark', dark);
+    dark = document.documentElement.classList.contains('dark');
 
     identity = browserIdentity();
     preferences = loadSettings();
