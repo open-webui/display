@@ -43,6 +43,32 @@ Send `{"overlay":true,"content":"<mark>Meeting in 5 minutes</mark>"}` to connect
 
 [API reference](http://localhost:8000/docs) · [Changelog](CHANGELOG.md)
 
+## Request an image or recording
+
+Open the viewer on **HTTPS or localhost**. Choose **Viewer settings** (the gear), name the viewer and turn on the camera or microphone you want to share. Both switches default to off. Turning a device off preserves your selection. Enabling a device or changing it while enabled briefly opens it for a permission check. **Save** allows anyone with the API key to use the selected devices while the viewer tab is visible. These choices stay in this browser.
+
+Use `GET /portal` or `get_portal` to see each viewer's name, connection ID and enabled inputs. Use the ID to distinguish viewers with the same name. IDs change on reconnect. You can omit `viewer` when exactly one connected viewer has the required inputs.
+
+```sh
+curl --fail-with-body "$PORTAL_URL/portal/media" -H "X-API-Key: $PORTAL_KEY" \
+  --json '{"viewer":"Kitchen","type":"image"}' -o kitchen.jpg
+```
+
+Send the same JSON to `POST /portal/media` or MCP `get_portal_media`.
+
+| Request | Inputs |
+| --- | --- |
+| `{"type":"image"}` | Camera |
+| `{"type":"audio","duration":5}` | Microphone |
+| `{"type":"video","duration":10}` | Camera |
+| `{"type":"video","duration":10,"audio":true}` | Camera and microphone |
+
+Recordings default to 5 seconds and can run for up to 30 seconds. Video is silent by default. An indicator shows which inputs are in use. Recordings send automatically after the requested duration. Hiding the tab stops capture.
+
+HTTP returns the media bytes. Check `Content-Type` for the format (JPEG, WebM, MP4 or Ogg). MCP returns native image and audio content. Read a video link with `resources/read` once within 60 seconds. Captures stay in memory and never enter saved screens or `/files`.
+
+Requests require an API key. A disabled input or cancelled capture returns `403`, an unavailable viewer or device returns `404`, and a busy or ambiguous viewer returns `409`. The size limit is 16 MiB per capture (`413`). Invalid options return `422` and timeouts return `504`.
+
 <details>
 <summary>Live data and media</summary>
 

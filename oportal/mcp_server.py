@@ -1,18 +1,25 @@
 """Serve Portal and MCP together, or connect a stdio client to a running Portal."""
 
+import asyncio
 import base64
 import io
 import os
 import secrets
 from typing import Annotated
 
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 from fastmcp import Client, FastMCP
+from fastmcp.exceptions import ResourceError, ToolError
+from fastmcp.resources import ResourceContent, ResourceResult
+from fastmcp.tools import ToolResult
 from fastmcp.server import create_proxy
 from fastmcp.server.auth import AccessToken, TokenVerifier
 from fastmcp.server.providers.openapi import MCPType, RouteMap
+from mcp_types import AudioContent, ImageContent, ResourceLink
 from pydantic import Field
 from starlette.applications import Starlette
+
+from .media import MediaRequest, MediaType
 
 
 def stdio(url: str, key: str) -> None:
@@ -21,7 +28,7 @@ def stdio(url: str, key: str) -> None:
 
 
 def http_app() -> Starlette:
-    from .main import KEY, MAX_HTML_MB, MAX_UPLOAD_MIB, FileInfo, app, extensions, file_path, lifespan, save_file
+    from .main import KEY, MAX_HTML_MB, MAX_UPLOAD_MIB, FileInfo, app, extensions, file_path, lifespan, media, save_file
 
     class ApiKeyVerifier(TokenVerifier):
         async def verify_token(self, token: str) -> AccessToken | None:
@@ -37,10 +44,61 @@ def http_app() -> Starlette:
         httpx_client_kwargs={"headers": {"X-API-Key": KEY.decode()}},
         forward_client_headers=False,
         route_maps=[
+            RouteMap(methods=["POST"], pattern=r"^/portal/media$", mcp_type=MCPType.EXCLUDE),
             RouteMap(methods=["POST", "PUT"], pattern=r"^/files", mcp_type=MCPType.EXCLUDE),
             RouteMap(methods=["GET"], pattern=r"^/files/", mcp_type=MCPType.EXCLUDE),
         ],
     )
+
+    # Video has no inline MCP content type. Hold it only until the first read or expiry.
+    videos: dict[str, tuple[bytes, str]] = {}
+    video_slots = asyncio.Semaphore(4)
+
+    def discard_video(key: str) -> tuple[bytes, str] | None:
+        video = videos.pop(key, None)
+        if video:
+            video_slots.release()
+        return video
+
+    @mcp.resource("portal://media/{key}")
+    async def read_video(key: str) -> ResourceResult:
+        """Read a captured video once within 60 seconds."""
+        video = discard_video(key)
+        if not video:
+            raise ResourceError("Video unavailable or expired")
+        return ResourceResult([ResourceContent(video[0], mime_type=video[1])])
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False})
+    async def get_portal_media(
+        type: MediaType, viewer: str | None = None,
+        duration: Annotated[float | None, Field(gt=0, le=30)] = None, audio: bool = False,
+    ) -> ToolResult:
+        """Activate the selected viewer's camera or microphone for a fresh image, audio or video.
+        Use a viewer ID or unique name from get_portal if ambiguous. Recordings default to 5 seconds.
+        Set audio=true for video with sound. Read the video resource once within 60 seconds.
+        """
+        data = MediaRequest(type=type, viewer=viewer, duration=duration, audio=audio)
+        if type == "video":
+            if video_slots.locked():
+                raise ToolError("Read outstanding video resources before requesting more")
+            await video_slots.acquire()
+        try:
+            body, mime = await media.capture(data)
+        except BaseException as exc:
+            if type == "video":
+                video_slots.release()
+            if isinstance(exc, HTTPException):
+                raise ToolError(exc.detail) from None
+            raise
+        if type == "video":
+            key = secrets.token_urlsafe(24)
+            videos[key] = (body, mime)
+            asyncio.get_running_loop().call_later(60, discard_video, key)
+            link = ResourceLink(uri=f"portal://media/{key}", name="video." + mime.split("/")[1],
+                                mimeType=mime, size=len(body))
+            return ToolResult(content=[link])
+        block = ImageContent if type == "image" else AudioContent
+        return ToolResult(content=[block(data=base64.b64encode(body).decode(), mimeType=mime)])
 
     limit_mib = min(int(os.getenv("MAX_MCP_FILE_MIB", "2")), MAX_UPLOAD_MIB)
     if limit_mib < 1:

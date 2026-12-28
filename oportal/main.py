@@ -14,7 +14,7 @@ from datetime import datetime
 from html import unescape
 from ipaddress import ip_address
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from urllib.parse import quote, unquote, urlsplit
 
 import filetype
@@ -27,6 +27,8 @@ from fastapi.security import APIKeyHeader
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, model_validator
+
+from .media import FORMATS, MediaRequest, Viewer, ViewerMedia, ViewerReport
 
 
 @asynccontextmanager
@@ -152,21 +154,25 @@ async def index(request: Request) -> FileResponse:
     })
 
 
-class Viewer(BaseModel):
-    width: int = Field(gt=0, description="Viewport width in CSS pixels.")
-    height: int = Field(gt=0, description="Viewport height in CSS pixels.")
-    fullscreen: bool = Field(description="Whether the viewer is in fullscreen mode.")
-    theme: Literal["light", "dark"] = Field(description="Viewer theme.")
+def notify_viewers() -> None:
+    global changed
+    changed.set()
+    changed = asyncio.Event()
 
 
-viewers: dict[str, Viewer | None] = {}
+media = ViewerMedia(notify_viewers)
+viewers = media.viewers
 
 
 @app.post("/viewers/{id}", include_in_schema=False, status_code=204, max_body_size=1024)
-async def update_viewer(id: str, viewer: Viewer) -> Response:
-    if id in viewers:
-        viewers[id] = viewer
+async def update_viewer(id: str, viewer: ViewerReport) -> Response:
+    media.report(id, viewer)
     return Response(status_code=204)
+
+
+@app.post("/viewers/{id}/media", include_in_schema=False, status_code=204)
+async def upload_media(id: str, request: Request) -> Response:
+    return await media.upload(id, request)
 
 
 async def no_store(response: Response) -> None:
@@ -179,6 +185,7 @@ async def events(viewer: bool = False) -> AsyncIterator[ServerSentEvent]:
     if viewer:
         viewers[client] = None
     seen = seen_data = -1
+    media_token = None
     try:
         while not stopping:
             event = changed
@@ -194,9 +201,13 @@ async def events(viewer: bool = False) -> AsyncIterator[ServerSentEvent]:
                 yield ServerSentEvent(event="data", data=live_data)
             if client in pending_overlays:
                 yield pending_overlays.pop(client)
+            if viewer:
+                media_token, update = media.event(client, media_token)
+                if update:
+                    yield update
             await event.wait()
     finally:
-        viewers.pop(client, None)
+        media.disconnect(client)
         pending_overlays.pop(client, None)
         if not viewers and overlay_timer:
             send_overlay(None)
@@ -337,9 +348,21 @@ class Success(BaseModel):
 
 @app.get("/portal", dependencies=[Depends(verify_api_key)], operation_id="get_portal")
 async def get_portal(response: Response) -> PortalState:
-    """Read HTML, latest data and connected viewers. Check viewport size, fullscreen and theme before designing a page."""
+    """Read HTML, latest data and connected viewers. Use viewer IDs, names and enabled inputs for get_portal_media."""
     response.headers["Cache-Control"] = "no-store"
     return PortalState(content=current, data=live_data, viewers=[v for v in viewers.values() if v is not None])
+
+
+@app.post(
+    "/portal/media", dependencies=[Depends(verify_api_key)], operation_id="get_portal_media",
+    response_class=Response, max_body_size=1024,
+    responses={200: {"content": {mime: {"schema": {"type": "string", "format": "binary"}}
+                                 for formats in FORMATS.values() for mime in formats}}},
+)
+async def get_portal_media(data: MediaRequest, request: Request) -> Response:
+    """Activate a viewer's enabled camera or microphone and return fresh media. Omit viewer only when unambiguous."""
+    body, mime = await media.capture(data, request)
+    return Response(body, media_type=mime, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 proxy_hint = "The live data proxy is disabled."
@@ -578,12 +601,6 @@ def show(content: str | None, expires_at: float | None = None, revision: int | N
     notify_history()
     if persist and content is None:
         active_file.unlink(missing_ok=True)
-
-
-def notify_viewers() -> None:
-    global changed
-    changed.set()
-    changed = asyncio.Event()
 
 
 class FileInfo(BaseModel):

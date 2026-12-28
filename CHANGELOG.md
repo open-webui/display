@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.1] - 2026-12-27
+
+### Added
+
+- Name a viewer and independently enable its camera and microphone in local viewer settings. Both switches default to off and remember the selected devices.
+- Request an image, audio recording or video with `POST /portal/media` or MCP `get_portal_media`. Select the viewer by name or connection ID from `get_portal`. A status indicator shows the active inputs. Recordings send automatically after the requested duration.
+
 ## [0.2.0] - 2026-12-27
 
 ### Changed

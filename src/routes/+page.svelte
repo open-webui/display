@@ -1,7 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import logo from '$lib/open-webui.png';
   import portal from '$lib/portal.html?raw';
   import Standby from '$lib/Standby.svelte';
+  import ViewerSettings from '$lib/ViewerSettings.svelte';
+  import { defaultSettings, loadSettings, storageKey, type Capture, type Settings } from '$lib/media';
+  import { startCapture } from '$lib/capture.svelte';
+  import Recording from '$lib/Recording.svelte';
 
   let html = $state<string | null>(null);
   let overlay = $state<{ content: string } | null>(null);
@@ -10,6 +15,9 @@
   let dark = $state(false);
   let frame = $state<HTMLIFrameElement>();
   let viewerId = '';
+  let preferences = $state(defaultSettings());
+  let settings: ViewerSettings;
+  let active = $state.raw<ReturnType<typeof startCapture>>();
   let ready = false;
   let pendingData: object | null = null;
   let timer: number;
@@ -17,7 +25,32 @@
   let lastX: number;
   let lastY: number;
 
+  function openSettings() {
+    active?.cancel('cancelled');
+    settings.open();
+    showCursor();
+  }
+
+  function apply(value: Settings) {
+    active?.cancel('cancelled');
+    preferences = value;
+    reportViewer();
+  }
+
+  function visibility() {
+    if (document.hidden) active?.cancel('cancelled');
+    reportViewer();
+  }
+
+  function storage(event: StorageEvent) {
+    if (!event.key || event.key === storageKey) apply(loadSettings());
+  }
+
   function setIdle(hidden: boolean) {
+    if (hidden && (active || settings?.isOpen())) {
+      timer = window.setTimeout(() => setIdle(true), 3000);
+      return;
+    }
     idle = hidden;
     document.documentElement.toggleAttribute('data-portal-idle', hidden);
     frame?.contentWindow?.postMessage({ portalIdle: hidden }, '*');
@@ -49,11 +82,15 @@
 
   function reportViewer() {
     if (!viewerId) return;
+    const available = !document.hidden && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
     void fetch('/viewers/' + viewerId, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        width: innerWidth, height: innerHeight,
+        name: preferences.name,
+        camera: available && preferences.camera.enabled,
+        microphone: available && preferences.microphone.enabled,
+        width: Math.max(1, innerWidth), height: Math.max(1, innerHeight),
         fullscreen: !!document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches,
         theme: dark ? 'dark' : 'light'
       })
@@ -103,6 +140,7 @@
     dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
     document.documentElement.classList.toggle('dark', dark);
 
+    preferences = loadSettings();
     showCursor();
     const stream = new EventSource('/events?viewer=true');
     let overlayTimer: number;
@@ -113,8 +151,18 @@
     stream.onopen = () => status = 'Connected';
     stream.onerror = () => {
       dismissOverlay();
+      active?.cancel();
+      viewerId = '';
       status = 'Reconnecting';
     };
+    stream.addEventListener('media', event => {
+      active?.cancel();
+      const job: Capture | null = JSON.parse(event.data);
+      if (!job || !viewerId) return;
+      active = startCapture(viewerId, job, preferences, () => active = undefined);
+      if (document.hidden || !window.isSecureContext || settings.isOpen()) active.cancel('denied');
+      showCursor();
+    });
     stream.addEventListener('overlay', event => {
       dismissOverlay();
       const { content, duration } = JSON.parse(event.data);
@@ -145,12 +193,21 @@
       resizeTimer = window.setTimeout(reportViewer, 100);
     }
     window.addEventListener('resize', resize);
-    window.addEventListener('pagehide', dismissOverlay);
+    function pageHide() {
+      active?.cancel('cancelled');
+      dismissOverlay();
+    }
+    window.addEventListener('pagehide', pageHide);
+    window.addEventListener('storage', storage);
+    document.addEventListener('visibilitychange', visibility);
     document.addEventListener('fullscreenchange', reportViewer);
     return () => {
       stream.close();
       dismissOverlay();
-      window.removeEventListener('pagehide', dismissOverlay);
+      active?.cancel();
+      window.removeEventListener('pagehide', pageHide);
+      window.removeEventListener('storage', storage);
+      document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('resize', resize);
       document.removeEventListener('fullscreenchange', reportViewer);
       clearTimeout(resizeTimer);
@@ -161,10 +218,10 @@
 </script>
 
 <svelte:window onpointermove={showCursor} onpointerdown={showCursor} onmessage={onMessage} />
-<svelte:head><title>Portal</title></svelte:head>
+<svelte:head><title>Portal</title><link rel="icon" href={logo} /></svelte:head>
 
 {#if html === null}
-  <Standby {status} {dark} {toggleTheme} />
+  <Standby {status} {dark} {toggleTheme} {openSettings} />
 {:else}
   {#key revision}
     <iframe class="fixed inset-0 size-full bg-white" title="Agent content"
@@ -178,3 +235,20 @@
       sandbox="allow-scripts" inert srcdoc={'<!doctype html><meta name="color-scheme" content="light dark">' + overlay.content}></iframe>
   {/key}
 {/if}
+
+<ViewerSettings bind:this={settings} settings={preferences} {apply} />
+
+{#if active}
+  {#key active}
+    <Recording session={active} />
+  {/key}
+{:else if html !== null}
+  <button class="control live-settings fixed top-4 right-4 z-20 bg-white/90 shadow-sm dark:bg-neutral-900/90"
+    onclick={openSettings} aria-label="Viewer settings" title="Viewer settings">
+    <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/settings.svg)]"></span>
+  </button>
+{/if}
+
+<style>
+  :global(:root[data-portal-idle]) .live-settings:not(:focus-visible) { opacity: 0 }
+</style>

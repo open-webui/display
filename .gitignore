@@ -9,4 +9,5 @@ display.zip
 portal.zip
 /data/
 dist/
-/tests/
+/tests/*
+!/tests/test_media.py
