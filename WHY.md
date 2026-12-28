@@ -63,15 +63,13 @@ It makes more sense to keep the screens, their names and their permissions in on
 
 It doesn’t even have to be your kitchen. Any screen that can [reach your Portal server](GUIDE.md#https-on-another-device) will do, including one in another city.
 
-Say you and your partner live in different cities. A week before your anniversary, you find an old tablet in a drawer and ask your agent to make something for the two of you.
+Say you and your partner live in different cities, and you each have a screen in the kitchen.
 
-> Draw us a house with two rooms. Put my guitar in one and her plants in the other. Show the house on both our tablets. When either of us gets home, let us tap our window to turn on the light.
+> Make a window for both our screens. Mine shows the sky where she is, and hers shows the sky where I am.
 
-Over the next few evenings you add the view from your first apartment and the orange cat that used to climb in through the kitchen window. Tap the guitar and it plays a recording of the two of you trying to get through the same song without laughing.
+You’re doing the dishes one night when it starts snowing where she is.
 
-For your anniversary, you wrap up the old tablet with the house already on it.
-
-A few nights later, you glance up from your book and see that the light in her room has come on. She’s home. You go back to reading.
+She’s never talked to your agent, and she doesn’t have to. Nobody would start a company to make that window, either.
 
 The most valuable piece of software you own might have exactly two users.
 
