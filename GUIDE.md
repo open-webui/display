@@ -69,7 +69,7 @@ You can send the same JSON to MCP `set_portal`. Add `"duration":10` to clear aft
 
 Portal restores each viewer’s screen and latest `portal.data` after a reload or restart. Timers keep their original deadlines. You can update a saved viewer while it is offline. Its `get_portal` response has an empty `viewers` list until it reconnects. An unknown viewer returns `404` and an ambiguous name returns `409`.
 
-In [Admin](http://localhost:8000/admin), choose **All viewers** under **Saved screens** for the broadcast library or select a viewer for its own history. A viewer following the broadcast shows that screen as a read-only preview. Publishing a broadcast replaces individual screens and resets data while keeping their histories.
+In [Admin](http://localhost:8000/admin), the sidebar lists the **Broadcast** library and each viewer's own history in collapsible sections. Each section shows the latest 10 screens and anything on display. Choose **Show more** for older ones, or **+** to create a screen there. A viewer following the broadcast shows that screen as a read-only preview. Publishing a broadcast replaces individual screens and resets data while keeping their histories.
 
 Every history operation accepts the same optional `viewer` query parameter or MCP argument. Use the same viewer when listing, saving, reading, renaming, showing or deleting revisions. Omitting it selects the broadcast library for unrestricted callers or the sole assigned library for a single-viewer key. Multi-viewer keys must select a viewer. Showing a revision restarts its duration with fresh data.
 

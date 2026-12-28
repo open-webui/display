@@ -7,9 +7,12 @@
   import SignIn from './SignIn.svelte';
   import logo from '$lib/open-webui.png';
   import Preview from './Preview.svelte';
+  import Section from './Section.svelte';
 
-  type Screen = { id: number; title: string | null; created_at: string; live: boolean; inherited?: boolean };
+  type Screen = { id: number; title: string | null; created_at: string; live: boolean; inherited?: boolean; viewer: string };
   type Viewer = { id: string; name: string; online: boolean };
+  type Library = { id: string; name: string; online: boolean; screens: Screen[] };
+  const pageSize = 10;
   let viewers = $state<Viewer[]>([]);
   let viewer = $state('');
   let access = $state.raw<Access>({required: true, paired: [], pending: [], keys: []});
@@ -23,17 +26,22 @@
   }
   let overrides = $state(false);
   let liveData = $state('null');
-  const scope = $derived(viewer ? '?viewer=' + viewer : '');
+  const scopeOf = (id: string) => id ? '?viewer=' + id : '';
+  const scope = $derived(scopeOf(viewer));
   const active = $derived(viewers.find(v => v.id === viewer));
   const available = $derived(!viewer || !!active);
 
-  function label(item: Viewer) {
+  function displayName(item: Viewer) {
     const duplicate = viewers.some(v => v.id !== item.id && v.name.toLowerCase() === item.name.toLowerCase());
-    return item.name + (duplicate || item.name.toLowerCase() === 'all viewers' ? ' · ' + item.id.slice(0, 6) : '') + (item.online ? '' : ' · Offline');
+    return item.name + (duplicate || item.name.toLowerCase() === 'broadcast' ? ' · ' + item.id.slice(0, 6) : '');
+  }
+
+  function label(item: Viewer) {
+    return displayName(item) + (item.online ? '' : ' · Offline');
   }
 
   function isLive(item: Screen) {
-    return item.live && (!!viewer || !overrides);
+    return item.live && (!!item.viewer || !overrides);
   }
 
   function showLabel(item: Screen) {
@@ -43,12 +51,14 @@
   const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
   const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
   let key = $state('');
-  let screens = $state<Screen[] | null>(null);
+  let libraries = $state.raw<Library[] | null>(null);
+  let limits = $state<Record<string, number>>({});
   let selected = $state<number>();
   let filtering = $state(false);
   let screenSearch = $state<HTMLInputElement>();
-  function newScreen() {
+  function newScreen(id = viewer) {
     changePage('');
+    loadLibrary(id);
     editing = {};
   }
   function toggleSidebar() {
@@ -72,7 +82,7 @@
   let menu = $state<HTMLDivElement>()!;
   let confirmDelete = $state<HTMLDialogElement>()!;
   let editing = $state<Partial<Screen>>();
-  let renaming = $state<number>();
+  let renaming = $state<string>();
   let title = $state('');
   let titleInput = $state<HTMLInputElement>();
   let target = $state<Screen>();
@@ -94,7 +104,17 @@
   let strip = $state<HTMLElement>();
 
   const name = (screen: Screen) => screen.title || 'Untitled screen';
-  const results = $derived((screens ?? []).filter(s => name(s).toLowerCase().includes(query.trim().toLowerCase())));
+  const rowKey = (screen: Screen) => screen.viewer + ':' + screen.id;
+  const search = $derived(query.trim().toLowerCase());
+  const matches = (screen: Screen) => name(screen).toLowerCase().includes(search);
+  const results = $derived(libraries?.find(l => l.id === viewer)?.screens ?? []);
+  const sections = $derived((libraries ?? []).map(library => {
+    const found = library.screens.filter(matches);
+    const limit = search ? found.length : limits[library.id] ?? pageSize;
+    // Whatever is on display stays listed, however old it is.
+    const rows = found.filter((s, i) => i < limit || s.live);
+    return { ...library, rows, more: found.length - rows.length };
+  }).filter(library => !search || library.rows.length));
   const screen = $derived(results.find(s => s.id === selected) ?? results[0]);
   const index = $derived(results.indexOf(screen));
 
@@ -120,11 +140,23 @@
     loadLibrary(id);
   }
 
+  function selectScreen(item: Screen) {
+    page = '';
+    drawer = false;
+    loadLibrary(item.viewer);
+    selected = item.id;
+  }
+
+  function showMore(id: string) {
+    limits[id] = (limits[id] ?? pageSize) + pageSize;
+  }
+
   function loadLibrary(id: string) {
     if (id === viewer) return;
     stream?.close();
+    loading = false;
     viewer = id;
-    screens = [];
+    liveData = 'null';
     selected = undefined;
     target = undefined;
     renaming = undefined;
@@ -150,17 +182,24 @@
       access = snapshot.access;
       overrides = snapshot.overrides;
       liveData = JSON.stringify(snapshot.data);
-      const entries: Screen[] = snapshot.screens;
-      if (snapshot.inherited) entries.unshift({ ...snapshot.inherited, inherited: true, live: true });
+      const own = (id: string, items: Screen[]) => items.map(s => ({ ...s, viewer: id }));
+      const shared = own('', snapshot.screens);
+      const broadcast = shared.find(s => s.live);
+      const loaded: Library[] = [{ id: '', name: 'Broadcast', online: false, screens: shared },
+        ...snapshot.viewers.map((v: Library & { inherit: boolean }) => ({
+          ...v, screens: [...(v.inherit && broadcast ? [{ ...broadcast, viewer: v.id, inherited: true }] : []), ...own(v.id, v.screens)]
+        }))];
+      const entries = loaded.find(l => l.id === viewer)?.screens ?? [];
       if (!entries.some(s => s.id === selected)) selected = entries.find(s => s.live)?.id ?? entries[0]?.id;
       if (target) {
-        target = entries.find(s => s.id === target?.id);
+        const previous = rowKey(target);
+        target = loaded.flatMap(l => l.screens).find(s => rowKey(s) === previous);
         if (!target) {
           menu.hidePopover();
           confirmDelete.close();
         }
       }
-      screens = entries;
+      libraries = loaded;
       loading = false;
       error = '';
       if (access.required && !available) {
@@ -175,9 +214,9 @@
         editing = undefined;
         return loadLibrary('');
       }
-      if (event.code === 401 || event.code === 403 || !screens || stream?.readyState === EventSource.CLOSED) {
+      if (event.code === 401 || event.code === 403 || !libraries || stream?.readyState === EventSource.CLOSED) {
         stream?.close();
-        screens = null;
+        libraries = null;
         loading = false;
         viewer = '';
         key = '';
@@ -208,24 +247,24 @@
 
   async function startRename(item: Screen) {
     menu.hidePopover();
-    renaming = item.id;
+    renaming = rowKey(item);
     title = item.title ?? '';
     await tick();
     titleInput?.select();
   }
 
   async function rename(item: Screen) {
-    if (renaming !== item.id) return;
+    if (renaming !== rowKey(item)) return;
     renaming = undefined;
     const value = title.trim();
     if (!value || value === item.title) return;
     try {
-      const response = await fetch('/portal/history/' + item.id + scope, {
+      const response = await fetch('/portal/history/' + item.id + scopeOf(item.viewer), {
         method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-API-Key': key },
         body: JSON.stringify({ title: value })
       });
       if (!response.ok) throw Error();
-      if (!value.toLowerCase().includes(query.trim().toLowerCase())) query = '';
+      if (!value.toLowerCase().includes(search)) query = '';
     } catch {
       error = 'Could not rename this screen.';
     }
@@ -243,7 +282,7 @@
     if (!target || deleting) return;
     deleting = true;
     try {
-      const response = await fetch('/portal/history/' + target.id + scope, {
+      const response = await fetch('/portal/history/' + target.id + scopeOf(target.viewer), {
         method: 'DELETE', headers: { 'X-API-Key': key }
       });
       if (!response.ok) throw Error();
@@ -257,17 +296,16 @@
   }
 
   async function show(item: Screen) {
-    if (publishing || isLive(item) || !available) return;
+    if (publishing || isLive(item)) return;
     menu.hidePopover();
     publishing = true;
     try {
-      const response = await fetch('/portal/history/' + item.id + scope, {
+      const response = await fetch('/portal/history/' + item.id + scopeOf(item.viewer), {
         method: 'POST', headers: { 'X-API-Key': key }
       });
       if (!response.ok) throw Error();
       publishing = false;
-      selected = item.id;
-      drawer = false;
+      selectScreen(item);
     } catch {
       error = 'Could not show this screen. Try again.';
       publishing = false;
@@ -275,8 +313,11 @@
   }
 
   async function move(offset: number) {
-    if (!results[index + offset]) return;
-    selected = results[index + offset].id;
+    const items = search ? results.filter(matches) : results;
+    const next = items.indexOf(screen) + offset;
+    if (!items[next]) return;
+    selected = items[next].id;
+    if (!search && next >= (limits[viewer] ?? pageSize)) showMore(viewer);
     await tick();
     const row = list?.querySelector<HTMLButtonElement>('[aria-current="true"]');
     if (list?.contains(document.activeElement)) row?.focus({ preventScroll: true });
@@ -337,11 +378,11 @@
 
 {#snippet viewerPicker()}
   <label class="relative flex h-7 min-w-0 items-center gap-1 rounded-lg px-1.5 transition-colors hover:bg-black/[.04] focus-within:bg-black/[.04] dark:hover:bg-white/[.06] dark:focus-within:bg-white/[.06]">
-    <span class="truncate">{active ? label(active) : viewer ? 'Viewer offline' : 'All viewers'}</span>
+    <span class="truncate">{active ? label(active) : viewer ? 'Viewer offline' : 'Broadcast'}</span>
     <span aria-hidden="true" class="glyph size-3 shrink-0 mask-[url(iconoir/icons/nav-arrow-down.svg)]"></span>
     <select aria-label="Viewer" value={viewer} disabled={loading || publishing || deleting || !!editing}
       class="absolute inset-0 w-full cursor-pointer opacity-0" onchange={e => selectViewer(e.currentTarget.value)}>
-      <option value="">All viewers</option>
+      <option value="">Broadcast</option>
       {#each viewers as item (item.id)}
         <option value={item.id}>{label(item)}</option>
       {/each}
@@ -353,7 +394,7 @@
 <svelte:head><title>Portal · Admin</title></svelte:head>
 <svelte:window onkeydown={navigate} />
 
-{#if !screens}
+{#if !libraries}
   <SignIn bind:key {loading} {error} {signIn} />
 {:else}
   <div class="admin flex h-dvh bg-white text-[13px] leading-5 text-base-700 dark:bg-base-900 dark:text-base-300">
@@ -374,9 +415,21 @@
       </div>
       <div class="flex min-h-0 flex-1 flex-col px-1 pb-1 md:px-1.5">
         <nav class="flex flex-col gap-px px-1 pt-1 md:p-0" aria-label="Admin navigation">
-          <button class="nav-item" disabled={loading || !available} onclick={newScreen}>
-            <span class="glyph mask-[url(iconoir/icons/edit-pencil.svg)]"></span>New screen
-          </button>
+          {#if filtering}
+            <div class="nav-item pe-1!">
+              <span class="glyph mask-[url(iconoir/icons/search.svg)]"></span>
+              <input type="search" bind:this={screenSearch} placeholder="Search screens" aria-label="Search saved screens"
+                bind:value={query} oninput={() => page = ''}
+                class="min-w-0 flex-1 bg-transparent text-base-900 outline-hidden placeholder:text-base-500 dark:text-white" />
+              <button class="icon" aria-label="Close search" onclick={closeSearch}>
+                <span class="glyph mask-[url(iconoir/icons/xmark.svg)]"></span>
+              </button>
+            </div>
+          {:else}
+            <button class="nav-item" onclick={focusSearch}>
+              <span class="glyph mask-[url(iconoir/icons/search.svg)]"></span>Search
+            </button>
+          {/if}
           <button class="nav-item" aria-current={page === 'Viewers' ? 'page' : undefined}
             aria-label="Viewers" onclick={() => changePage('Viewers')}>
             <span class="glyph mask-[url(iconoir/icons/multi-window.svg)]"></span>Viewers
@@ -390,65 +443,49 @@
             <span class="glyph mask-[url(iconoir/icons/key.svg)]"></span>API Keys
           </button>
         </nav>
-        <div class="mt-5 shrink-0 text-xs text-base-600 dark:text-base-400">
-          <div class="flex h-7 items-center gap-1 ps-3 pe-1 md:ps-2">
-            <button class="flex h-full min-w-0 flex-1 items-center gap-1 hover:text-base-900 dark:hover:text-white"
-              onclick={() => changePage('')}>
-              Saved screens
-              {#if page}<span class="glyph size-3 mask-[url(iconoir/icons/nav-arrow-right.svg)]"></span>{/if}
-            </button>
-            {#if screens.length && !filtering}
-              <button class="icon tip end" aria-label="Search" onclick={focusSearch}>
-                <span class="glyph mask-[url(iconoir/icons/search.svg)]"></span>
-              </button>
-            {/if}
-          </div>
-          {#if showPicker && sidebarOpen}
-            <div class="flex px-1.5 text-base-700 md:px-0.5 dark:text-base-300">{@render viewerPicker()}</div>
-          {/if}
-          {#if filtering}
-            <div class="flex h-7 items-center gap-1 ps-3 pe-1 md:ps-2">
-              <span class="glyph me-1 mask-[url(iconoir/icons/search.svg)]"></span>
-              <input type="search" bind:this={screenSearch} placeholder="Search" aria-label="Search saved screens"
-                bind:value={query} oninput={() => page = ''}
-                class="min-w-0 flex-1 bg-transparent text-base-900 outline-hidden placeholder:text-base-500 dark:text-white" />
-              <button class="icon" aria-label="Close search" onclick={closeSearch}>
-                <span class="glyph mask-[url(iconoir/icons/xmark.svg)]"></span>
-              </button>
-            </div>
-          {/if}
-        </div>
-        <div class="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]" bind:this={list}>
-          {#each results as item (item.id)}
-            {#if renaming === item.id}
-              <input bind:this={titleInput} bind:value={title} aria-label="Rename screen" maxlength="120"
-                class="h-8 w-full rounded-xl bg-black/[.035] px-[11px] outline-none md:px-2 dark:bg-white/[.045]"
-                onblur={() => rename(item)} onkeydown={e => {
-                  if (e.isComposing) return;
-                  if (e.key === 'Enter') e.currentTarget.blur();
-                  if (e.key === 'Escape') { e.stopPropagation(); renaming = undefined; }
-                }} />
-            {:else}
-              <div class="group flex items-center rounded-xl hover:bg-base-100 has-aria-current:bg-black/[.035] dark:hover:bg-base-900 dark:has-aria-current:bg-white/[.045]">
-                <button class="flex min-h-7.5 min-w-0 flex-1 items-center gap-2 rounded-xl py-1 ps-3 pe-2 text-left md:ps-2"
-                  title={name(item) + ' · ' + new Date(item.created_at).toLocaleString()} aria-current={!page && item.id === screen.id ? 'true' : undefined}
-                  onclick={() => { selected = item.id; changePage(''); }}>
-                  <span class="flex-1 truncate" dir="auto">{name(item)}</span>
-                  {#if item.live}{@render onDisplay()}{/if}
-                  {#if !item.inherited}<time class="text-[10px] text-base-500 group-hover:hidden group-focus-within:hidden pointer-coarse:hidden" datetime={item.created_at}>{shortDate(item.created_at)}</time>{/if}
-                </button>
-                {#if item.inherited}
-                  <span class="me-2 text-[10px] text-base-500">All viewers</span>
+        <div class="min-h-0 flex-1 overflow-y-auto pt-4 [scrollbar-width:none]" bind:this={list}>
+          {#each sections as library (library.id)}
+            {const heading = $derived(library.id ? displayName(library) : library.name)}
+            <Section id={library.id || 'broadcast'} name={heading} online={library.online} forceOpen={!!search}
+              addLabel={'New screen for ' + heading} add={() => newScreen(library.id)}>
+              {#each library.rows as item (rowKey(item))}
+                {#if renaming === rowKey(item)}
+                  <input bind:this={titleInput} bind:value={title} aria-label="Rename screen" maxlength="120"
+                    class="h-8 w-full rounded-xl bg-black/[.035] px-[11px] outline-none md:px-2 dark:bg-white/[.045]"
+                    onblur={() => rename(item)} onkeydown={e => {
+                      if (e.isComposing) return;
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                      if (e.key === 'Escape') { e.stopPropagation(); renaming = undefined; }
+                    }} />
                 {:else}
-                  <button class="me-1.5 grid size-5 shrink-0 place-items-center rounded-lg hover:text-black dark:hover:text-white more"
-                    aria-label={'More options for ' + name(item)} aria-haspopup="menu" onclick={e => openMenu(e.currentTarget, item)}>
-                    <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/more-horiz.svg)]"></span>
-                  </button>
+                  <div class="group flex items-center rounded-xl hover:bg-base-100 has-aria-current:bg-black/[.035] dark:hover:bg-base-900 dark:has-aria-current:bg-white/[.045]">
+                    <button class="flex min-h-7.5 min-w-0 flex-1 items-center gap-2 rounded-xl py-1 ps-3 pe-2 text-left md:ps-2"
+                      title={name(item) + ' · ' + new Date(item.created_at).toLocaleString()} aria-current={!page && item.viewer === viewer && item.id === screen?.id ? 'true' : undefined}
+                      onclick={() => selectScreen(item)}>
+                      <span class="flex-1 truncate" dir="auto">{name(item)}</span>
+                      {#if item.live}{@render onDisplay()}{/if}
+                      {#if !item.inherited}<time class="text-[10px] text-base-500 group-hover:hidden group-focus-within:hidden pointer-coarse:hidden" datetime={item.created_at}>{shortDate(item.created_at)}</time>{/if}
+                    </button>
+                    {#if item.inherited}
+                      <span class="me-2 text-[10px] text-base-500">Broadcast</span>
+                    {:else}
+                      <button class="me-1.5 grid size-5 shrink-0 place-items-center rounded-lg hover:text-black dark:hover:text-white more"
+                        aria-label={'More options for ' + name(item)} aria-haspopup="menu" onclick={e => openMenu(e.currentTarget, item)}>
+                        <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/more-horiz.svg)]"></span>
+                      </button>
+                    {/if}
+                  </div>
                 {/if}
-              </div>
-            {/if}
+              {:else}
+                <p class="px-3 py-1 text-xs text-base-500 md:px-2">No saved screens</p>
+              {/each}
+              {#if library.more}
+                <button class="px-3 py-1 text-xs text-base-500 transition-colors hover:text-base-900 md:px-2 dark:hover:text-white"
+                  aria-label={'Show more screens for ' + library.name} onclick={() => showMore(library.id)}>Show more</button>
+              {/if}
+            </Section>
           {:else}
-            {#if query}<div class="px-3 py-1 text-xs text-base-500 md:px-2">No matching screens</div>{/if}
+            <p class="px-3 py-1 text-xs text-base-500 md:px-2">No matching screens</p>
           {/each}
         </div>
         <footer class="flex flex-col px-1 py-1 md:px-0">
@@ -498,7 +535,13 @@
           <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/edit-pencil.svg)]"></span>
           Rename
         </button>
-        <button class="option" role="menuitem" onclick={() => { menu.hidePopover(); editing = target; }}>
+        <button class="option" role="menuitem" onclick={() => {
+          menu.hidePopover();
+          if (!target) return;
+          const item = target;
+          selectScreen(item);
+          editing = item;
+        }}>
           <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/code.svg)]"></span>
           Edit HTML
         </button>
@@ -569,7 +612,7 @@
       {#if error}<p role="alert" class="px-3.5 text-xs text-base-700 dark:text-base-300">{error}</p>{/if}
       {#if page}
         {#key page}<AccessPanel {access} {page} {viewers} apiKey={key} view={selectViewer} />{/key}
-      {:else if screen}
+      {:else if screen && !loading}
         <div class="grid min-h-0 flex-1 place-items-center overflow-auto px-3 py-1 [container-type:size] md:px-3.5 md:py-0">
           <div class="w-full min-w-0 max-w-[calc((100cqh-2.5rem)*16/9)] md:relative md:max-w-[calc((100cqh-4rem)*16/9)]">
             <Preview id={screen.id} scope={screen.inherited ? '' : scope} data={screen.live ? liveData : 'null'} apiKey={key} bind:ready bind:duration />
@@ -608,11 +651,11 @@
       {:else}
         <div class="m-auto w-full max-w-sm px-4 text-center">
           <h2 class="mb-1.5 text-sm text-base-900 dark:text-base-100">
-            {screens.length ? 'No matching screens' : 'No saved screens yet'}
+            No saved screens yet
           </h2>
           <button class="text-xs leading-5 text-base-600 hover:underline dark:text-base-400"
-            onclick={screens.length ? closeSearch : newScreen}>
-            {screens.length ? 'Clear search' : 'Create screen'}
+            onclick={() => newScreen()}>
+            Create screen
           </button>
         </div>
       {/if}

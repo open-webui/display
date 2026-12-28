@@ -17,7 +17,10 @@
 
   onMount(() => {
     dialog.showModal();
-    if (!id) return;
+    if (!id) {
+      dialog.querySelector('textarea')?.focus();
+      return;
+    }
     const controller = new AbortController();
     fetch('/portal/history/' + id + scope, { headers: { 'X-API-Key': apiKey }, signal: controller.signal })
       .then(async response => {

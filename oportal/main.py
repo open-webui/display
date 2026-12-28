@@ -786,7 +786,7 @@ async def history_access(role: Caller, admin: bool = False) -> bool:
 async def history_events(
     grant: Caller, admin: Annotated[bool, Depends(history_access)], display: Annotated[Display, Depends(resolve)]
 ) -> AsyncIterator[ServerSentEvent]:
-    """Keep Admin's viewer picker and selected library in sync."""
+    """Keep every library in Admin and the selected viewer's live data in sync."""
     previous = None
     encode = TypeAdapter(Any).dump_json
     viewer_id = display.viewer
@@ -795,16 +795,15 @@ async def history_events(
         if viewer_id:
             # Never replay a deleted library to an already-open Admin tab.
             display = displays.get(viewer_id) or Display(None)
-        entries = display.entries()
-        snapshot = entries
-        if admin:
-            inherited = broadcast.history.get(broadcast.selection.revision) if display.selection.inherit else None
+        if not admin:
+            snapshot = display.entries()
+        else:
             snapshot = {
-                "screens": entries,
+                "screens": broadcast.entries(),
                 "access": access.snapshot(displays),
-                "inherited": inherited,
                 "data": screen_data(display),
-                "viewers": [{"id": d.viewer, "name": d.selection.name, "online": bool(d.client)}
+                "viewers": [{"id": d.viewer, "name": d.selection.name, "online": bool(d.client),
+                             "inherit": d.selection.inherit, "screens": d.entries()}
                             for d in displays.values()],
                 "overrides": any(not d.selection.inherit or d.selection.data is not None for d in displays.values()),
             }
