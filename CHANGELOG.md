@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.2] - 2026-12-28
+
+### Changed
+
+- **Breaking change** — rename `PORTAL_KEY` to `PORTAL_API_KEY` and `PORTAL_KEY_FILE` to `PORTAL_API_KEY_FILE` before upgrading. The `--api-key` flag and `portal.key` file are unchanged.
+
+### Added
+
+- Each viewer keeps its own screen, latest data and history across reloads and restarts. You can update saved viewers while they’re offline. Omit `viewer` to broadcast to all screens.
+- Choose a viewer in Admin to create, preview, edit and publish its saved screens. Use the same `viewer` parameter for history operations over HTTP and MCP.
+- Set `--admin-api-key` or `PORTAL_ADMIN_API_KEY` to restrict Admin sign-in, history deletion and file replacement or deletion. Leave it unset to keep single-key access.
+
 ## [0.3.1] - 2026-12-28
 
 ### Added
