@@ -2,16 +2,31 @@
 
 [Quickstart](README.md) · [API reference](http://localhost:8000/docs) · [Changelog](CHANGELOG.md)
 
-The examples assume `PORTAL_URL` is the server URL and `PORTAL_KEY` is its API key. Keep the server on a trusted LAN or VPN. Anyone who can reach it can see the live screen, data and linked media.
+The examples assume `PORTAL_URL` is the server URL and `PORTAL_KEY` is its API key. Keep the server on a trusted LAN or VPN. Anyone who can reach it can see broadcasts and media linked from live screens. Viewer names are self-reported. Use a known viewer ID for targeted content.
 
 ## Screens and overlays
 
 Opening Portal makes the browser ready to display screens and overlays, even if an older version saved `screen: false`. Send `{"content":"<h1>Hello, room.</h1>"}` to `POST /portal` or MCP `set_portal`. Add `"duration":10` to clear after ten seconds, or send `{"content":null}` to clear immediately. [Admin](http://localhost:8000/admin) uses the same key to manage saved screens.
 
 - `GET /portal` or `get_portal` lists connected viewers, capabilities, active overlay IDs and state. Use `viewer` to inspect one viewer's screen and data.
-- Target a unique name or public ID with `"viewer":"Kitchen"`. With browser storage available, the ID survives a reload. Duplicate tabs get separate IDs. Close duplicates or use an ID if names conflict.
-- A broadcast screen replaces all screens and becomes the default for new connections. Targeted content lasts for that connection and stays out of history. Reloading returns to the broadcast screen.
+- Add `"viewer":"Kitchen"` to target a unique name or use its public ID. Portal remembers each browser by ID, even after a rename. Clearing browser storage gives it a new identity. Duplicate tabs get temporary IDs.
+- Omit `viewer` to replace or clear **all screens**, including saved offline screens. The broadcast becomes the default for new connections. A targeted clear or expiry leaves just that viewer blank until its next screen or broadcast.
 - Overlays appear above the screen, accept no clicks and leave the underlying page running. They only go to connected viewers. The default lifetime is 10 seconds. Set `duration` to zero to keep one until stopped, replaced or disconnected.
+
+### Saved screens
+
+Portal restores each viewer’s screen and latest `portal.data` after a reload or restart. Timers keep their original deadlines. You can update a saved viewer while it is offline. Its `get_portal` response has an empty `viewers` list until it reconnects. An unknown viewer returns `404` and an ambiguous name returns `409`.
+
+In [Admin](http://localhost:8000/admin), choose **All screens** for the broadcast library or select a viewer for its own history. A viewer following the broadcast shows that screen as a read-only preview. Publishing a broadcast replaces individual screens and resets data while keeping their histories.
+
+Every history operation accepts the same optional `viewer` query parameter or MCP argument. Use the same viewer when listing, saving, reading, renaming, showing or deleting revisions. Omitting it selects only the broadcast library, including when clearing history. Showing a revision restarts its duration with fresh data.
+
+```sh
+curl "$PORTAL_URL/portal/history?viewer=Kitchen" -H "X-API-Key: $PORTAL_KEY"
+curl -X POST "$PORTAL_URL/portal/history/$REVISION_ID?viewer=Kitchen" -H "X-API-Key: $PORTAL_KEY"
+```
+
+### Overlays
 
 Send a named overlay to one viewer.
 
@@ -32,7 +47,7 @@ curl "$PORTAL_URL/portal/data?viewer=Kitchen&overlay_id=timer" \
   -H "X-API-Key: $PORTAL_KEY" --json '{"remaining":"4:32"}'
 ```
 
-The equivalent MCP arguments for `set_portal_data` are `{"viewer":"Kitchen","overlay_id":"timer","data":{"remaining":"4:32"}}`. Each update replaces `portal.data` and runs `portal.ondata`. Omit `overlay_id` to update the screen, or use an empty string for the unnamed overlay. Without a viewer, a data update reaches all matching layers.
+The equivalent MCP arguments for `set_portal_data` are `{"viewer":"Kitchen","overlay_id":"timer","data":{"remaining":"4:32"}}`. Each update replaces `portal.data` and runs `portal.ondata`. Omit `overlay_id` to update the screen, or use an empty string for the unnamed overlay. Without a viewer, a data update reaches all matching layers and keeps their HTML. A targeted screen update can supply different data to one viewer even when it displays broadcast HTML. Overlays, trusted applications, pending results and `portal.state` stay in memory only.
 
 Reuse an overlay ID to replace it. Send `{"viewer":"Kitchen","overlay":true,"overlay_id":"timer","content":null}` to remove it. Omitting `overlay_id` addresses the unnamed overlay. Older callers of `set_portal` may use `id` as an alias. Each viewer supports 16 overlays. You can also stop them in **Viewer settings → Advanced → Active overlays**.
 
@@ -308,7 +323,7 @@ Run `npm ci && npm run build` with Node 22.12+, then `uv run oportal`.
 
 ## Configuration
 
-Set your own key with `PORTAL_KEY` or `PORTAL_KEY_FILE`. Portal restores the live screen on restart. Use `--no-persist` for an in-memory session.
+Set your own key with `PORTAL_KEY` or `PORTAL_KEY_FILE`. Portal stores screens, live data and history under `PORTAL_DATA/history`. The history limit applies separately to each viewer and the broadcast library. Use `--no-persist` to keep these in memory until the server stops.
 
 If CORS blocks a public HTTPS feed, use `fetch('/proxy?url=' + encodeURIComponent(url))`. Restrict hosts with a comma-separated list or disable the proxy with `PORTAL_PROXY_ALLOWED_HOSTS=''`. Anyone who can reach Portal can read responses fetched with `PORTAL_PROXY_HEADERS`.
 

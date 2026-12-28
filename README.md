@@ -10,7 +10,7 @@ Most rooms already have a phone, tablet, laptop, or TV that can run Portal. No d
 uvx oportal@latest
 ```
 
-Open [localhost:8000](http://localhost:8000) or `http://<server-ip>:8000` on another device. Use a trusted LAN or VPN. Anyone who can reach Portal can see the live screen, data and linked media.
+Open [localhost:8000](http://localhost:8000) or `http://<server-ip>:8000` on another device. Use a trusted LAN or VPN. Anyone who can reach Portal can see broadcasts and linked media.
 
 ## Show a screen
 
@@ -24,7 +24,7 @@ curl "$PORTAL_URL/portal" -H "X-API-Key: $PORTAL_KEY" \
   --json '{"content":"<h1>Hello, room.</h1>"}'
 ```
 
-Send `{"content":null}` to clear the screen, or edit it in [Admin](http://localhost:8000/admin).
+Omit `viewer` to show on all screens, or add `"viewer":"Kitchen"` to target one. [Admin](http://localhost:8000/admin) keeps each viewer’s [saved screens](GUIDE.md#saved-screens) separate.
 
 ## Camera and microphone
 

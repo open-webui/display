@@ -10,7 +10,7 @@ import uvicorn
 
 
 def server_options(command):
-    command = click.option("--no-persist", is_flag=True, help="Keep the screen and history in memory only.")(command)
+    command = click.option("--no-persist", is_flag=True, help="Keep screens, live data and history in memory only.")(command)
     command = click.option("--isolated", is_flag=True, help="Ignore system and user configuration.")(command)
     command = click.option("--cwd", type=click.Path(exists=True, file_okay=False, path_type=Path),
                            help="Working directory for portal.key and data/.")(command)

@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated, Any, Literal
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, urlsplit
 
 import filetype
 import urllib3
@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse
 from fastapi.security import APIKeyHeader
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 
 from . import trusted
 from .media import FORMATS, MediaRequest, ViewerMedia
@@ -40,6 +40,8 @@ async def lifespan(_app: object) -> AsyncIterator[None]:
             if re.fullmatch(r"[0-9a-f]{24}", folder.name) and folder.is_dir() and not folder.is_symlink():
                 display = Display(folder, folder.name)
                 display.restore()
+                if display.selection.inherit and broadcast.content is None and display.selection.data is not None:
+                    display.select(inherit=True)
                 displays[folder.name] = display
     for display in [broadcast, *displays.values()]:
         schedule(display)
@@ -201,7 +203,8 @@ def publish(display: Display, *, expired: bool = False):
     if display is broadcast:
         page_version += 1
     schedule(display)
-    for dest in displays.values() if display is broadcast else [display]:
+    targets = displays.values() if display is broadcast else [display]
+    for dest in targets:
         if display is broadcast:
             # Expiring a broadcast must not interrupt a later viewer-specific page.
             if expired and not dest.selection.inherit:
@@ -333,12 +336,20 @@ async def events(
         viewers[client] = None
         tab = tabs[client] = Session(client, notify_viewers, Layer(None) if register else screen_layer(broadcast),
                                      lambda *args: notifications.publish(viewers.get(client), *args))
-    seen = -1
+    seen = page_version if tab else -1
     media_token = None
     try:
         while not stopping:
             event = changed
             if tab:
+                # Legacy viewer streams may listen for broadcasts without registering.
+                if not register and viewers[client] is None:
+                    if seen != page_version:
+                        seen = page_version
+                        tab.layers[None] = screen_layer(broadcast)
+                    elif tab.layers[None].data is not broadcast.selection.data:
+                        tab.layers[None].data = broadcast.selection.data
+                        tab.layers[None].data_version += 1
                 for update in tab.events():
                     yield update
                 media_token, update = media.event(client, media_token)
@@ -542,6 +553,7 @@ async def list_portal_history(viewer: Target | None = None) -> list[HistoryEntry
 async def history_events(display: Annotated[Display, Depends(resolve)], admin: bool = False) -> AsyncIterator[ServerSentEvent]:
     """Keep Admin's viewer picker and selected library in sync."""
     previous = None
+    encode = TypeAdapter(Any).dump_json
     while not stopping:
         event = history_changed
         if display.viewer:
@@ -558,9 +570,11 @@ async def history_events(display: Annotated[Display, Depends(resolve)], admin: b
                             for d in displays.values()],
                 "overrides": any(not d.selection.inherit or d.selection.data is not None for d in displays.values()),
             }
-        if snapshot != previous:
-            previous = snapshot
-            yield ServerSentEvent(data=snapshot)
+        # JSON comparison keeps boolean and numeric data updates distinct.
+        payload = encode(snapshot)
+        if payload != previous:
+            previous = payload
+            yield ServerSentEvent(raw_data=payload.decode())
         await event.wait()
 
 

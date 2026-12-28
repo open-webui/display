@@ -22,9 +22,14 @@
     return item.name + (duplicate || item.name === 'All screens' ? ' · ' + item.id.slice(0, 6) : '') + (item.online ? '' : ' · Offline');
   }
 
-  function canShow(item: Screen) {
-    return !item.live || (!viewer && overrides);
+  function isLive(item: Screen) {
+    return item.live && (!!viewer || !overrides);
   }
+
+  function showLabel(item: Screen) {
+    return isLive(item) ? 'Live' : item.live ? 'Show on all screens' : 'Set live';
+  }
+
   const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
   const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
   let key = $state('');
@@ -46,6 +51,10 @@
   let ready = $state(false);
   let duration = $state<number | null>(null);
   const desktop = new MediaQuery('(min-width: 48rem)');
+  const minWidth = 220;
+  const maxWidth = 480;
+  let sidebarWidth = $state(245);
+  let drag: { pointer: number; x: number; width: number } | undefined;
   let collapsed = $state(false);
   let drawer = $state(false);
   let list = $state<HTMLDivElement>();
@@ -78,7 +87,9 @@
     stream?.close();
     viewer = id;
     screens = [];
-    selected = target = renaming = undefined;
+    selected = undefined;
+    target = undefined;
+    renaming = undefined;
     ready = false;
     query = '';
     drawer = false;
@@ -89,11 +100,12 @@
     if (loading) return;
     loading = true;
     error = '';
-    const source = stream = new EventSource('/portal/history/events?admin=true' + (viewer ? '&viewer=' + viewer : ''), {
+    const source = new EventSource('/portal/history/events?admin=true' + (viewer ? '&viewer=' + viewer : ''), {
       fetch: (url, init) => fetch(url, {
         ...init, redirect: 'error', headers: { ...init.headers, 'X-API-Key': key }
       })
     });
+    stream = source;
     source.onmessage = event => {
       if (stream !== source) return;
       const snapshot = JSON.parse(event.data);
@@ -120,7 +132,8 @@
         stream?.close();
         screens = null;
         loading = false;
-        viewer = key = '';
+        viewer = '';
+        key = '';
         error = event.code === 401 ? 'Invalid API key' : 'Could not load saved screens';
       } else {
         error = 'Reconnecting…';
@@ -196,7 +209,7 @@
   }
 
   async function show(item: Screen) {
-    if (publishing || !canShow(item) || !available) return;
+    if (publishing || isLive(item) || !available) return;
     menu.hidePopover();
     publishing = true;
     try {
@@ -222,6 +235,15 @@
     row?.scrollIntoView({ block: 'nearest' });
   }
 
+  function resizeSidebar(delta: number, start = sidebarWidth) {
+    const width = start + (document.documentElement.dir === 'rtl' ? -delta : delta);
+    sidebarWidth = Math.max(minWidth, Math.min(maxWidth, width));
+  }
+
+  function saveWidth() {
+    try { localStorage.setItem('sidebarWidth', String(sidebarWidth)); } catch {}
+  }
+
   function navigate(event: KeyboardEvent) {
     if (event.target instanceof HTMLSelectElement || confirmDelete?.open || editing || renaming) return;
     if (menu?.matches(':popover-open')) {
@@ -244,6 +266,10 @@
   }
 
   onMount(() => {
+    try {
+      const width = Number(localStorage.getItem('sidebarWidth'));
+      if (width >= minWidth && width <= maxWidth) sidebarWidth = width;
+    } catch {}
     let theme;
     try { theme = localStorage.getItem('theme'); } catch {}
     document.documentElement.classList.toggle('dark', theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
@@ -261,7 +287,8 @@
     {#if drawer}
       <button class="fixed inset-0 z-10 bg-black/40 md:hidden" aria-label="Dismiss sidebar" onclick={() => drawer = false}></button>
     {/if}
-    <aside class={['fixed inset-y-0 left-0 z-20 w-[min(380px,100vw-40px)] shrink-0 flex-col border-r border-base-50 bg-base-50 dark:border-base-850/30 dark:bg-base-950 md:static md:w-[245px]',
+    <aside style:--sidebar-width={sidebarWidth + 'px'}
+      class={['fixed inset-y-0 left-0 z-20 w-[min(380px,100vw-40px)] shrink-0 flex-col border-e border-base-50 bg-base-50 dark:border-base-850/30 dark:bg-base-950 md:relative md:w-(--sidebar-width) md:border-e-0',
       drawer ? 'flex' : 'hidden', !collapsed && 'md:flex']}>
       <div class="flex h-[38px] shrink-0 items-center gap-1 px-1">
         <a class="tip below start mr-auto grid size-8.5 place-items-center rounded-xl hover:bg-base-100 dark:hover:bg-base-900"
@@ -309,10 +336,10 @@
                 {#if item.inherited}
                   <span class="me-2 text-[10px] text-base-500">All screens</span>
                 {:else}
-                <button class="me-1.5 grid size-5 shrink-0 place-items-center rounded-lg hover:text-black dark:hover:text-white more"
-                  aria-label={'More options for ' + name(item)} aria-haspopup="menu" onclick={e => openMenu(e.currentTarget, item)}>
-                  <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/more-horiz.svg)]"></span>
-                </button>
+                  <button class="me-1.5 grid size-5 shrink-0 place-items-center rounded-lg hover:text-black dark:hover:text-white more"
+                    aria-label={'More options for ' + name(item)} aria-haspopup="menu" onclick={e => openMenu(e.currentTarget, item)}>
+                    <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/more-horiz.svg)]"></span>
+                  </button>
                 {/if}
               </div>
             {/if}
@@ -326,13 +353,40 @@
           </button>
         </footer>
       </div>
+      <!-- A focusable separator is a keyboard-operated window splitter. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <div role="separator" tabindex="0" aria-label="Resize sidebar" aria-orientation="vertical"
+        aria-valuenow={sidebarWidth} aria-valuemin={minWidth} aria-valuemax={maxWidth}
+        class="absolute inset-y-0 -end-1.5 hidden w-3 md:flex touch-none cursor-col-resize select-none justify-center text-base-50 transition-colors outline-none after:w-px after:bg-current hover:text-base-200 focus-visible:text-base-400 dark:text-base-850/30 dark:hover:text-base-800 dark:focus-visible:text-base-500"
+        onpointerdown={e => {
+          if (e.button !== 0 || drag) return;
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag = { pointer: e.pointerId, x: e.clientX, width: sidebarWidth };
+        }}
+        onpointermove={e => {
+          if (drag?.pointer === e.pointerId) resizeSidebar(e.clientX - drag.x, drag.width);
+        }}
+        onlostpointercapture={e => {
+          if (drag?.pointer !== e.pointerId) return;
+          drag = undefined;
+          saveWidth();
+        }}
+        onkeydown={e => {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          e.preventDefault();
+          e.stopPropagation();
+          resizeSidebar(e.key === 'ArrowLeft' ? -10 : 10);
+          saveWidth();
+        }}
+      ></div>
     </aside>
 
     <div bind:this={menu} popover="auto" role="menu" aria-label="Screen options"
       class="fixed inset-auto m-0 w-[166px] rounded-xl border border-base-100 bg-white p-0.5 text-[13px] text-base-800 shadow-lg dark:border-base-800 dark:bg-base-850 dark:text-white">
       {#if target}
-        <button class="option" role="menuitem" onclick={() => target && show(target)} disabled={publishing || !canShow(target)}>
-          <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/chromecast.svg)]"></span> {canShow(target) ? (target.live ? 'Show on all' : 'Set live') : 'Live'}
+        <button class="option" role="menuitem" onclick={() => target && show(target)} disabled={publishing || isLive(target)}>
+          <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/chromecast.svg)]"></span> {showLabel(target)}
         </button>
         <button class="option" role="menuitem" onclick={() => target && startRename(target)}>
           <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/edit-pencil.svg)]"></span>
@@ -403,8 +457,8 @@
               <button class="icon tip end" aria-label="Next screen" disabled={index === results.length-1} onclick={() => move(1)}>
                 <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/nav-arrow-right.svg)]"></span>
               </button>
-              <button class={['icon tip end ml-1.5', !canShow(screen) && 'text-emerald-500! opacity-100!']}
-                aria-label={canShow(screen) ? (screen.live ? 'Show on all screens' : 'Set live') : 'Live'} onclick={() => show(screen)} disabled={!ready || publishing || !canShow(screen) || !available}>
+              <button class={['icon tip end ml-1.5', isLive(screen) && 'text-emerald-500! opacity-100!']}
+                aria-label={showLabel(screen)} onclick={() => show(screen)} disabled={!ready || publishing || isLive(screen) || !available}>
                 <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/chromecast.svg)]"></span>
               </button>
             </div>
