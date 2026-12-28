@@ -69,7 +69,7 @@ The agent reads `viewers[0].state` from `get_portal({viewer:"Kitchen"})`. To wai
 
 ## Wake an agent on state changes
 
-An application can call `portal.updateState({speaking:true})` when speech starts and `portal.updateState({speaking:false, transcript:"Turn on the light"})` when the transcript is ready. An agent runtime can subscribe over SSE or receive a signed webhook. Both carry the same event.
+An application can call `portal.updateState({speaking:true})` when speech starts and `portal.updateState({speaking:false, transcript:"Turn on the light"})` when the transcript is ready. An agent runtime can poll, stream or receive a signed webhook. All three deliver the same event format.
 
 ```json
 {
@@ -84,16 +84,49 @@ An application can call `portal.updateState({speaking:true})` when speech starts
 
 Each changed top-level key carries its complete new value. A null value removes the key, including when the application stops or the viewer disconnects. Unchanged values produce no event. Clear a consumed transcript with `portal.updateState({transcript:null})` if the next utterance might be identical.
 
-### Authenticated SSE
+### Poll events over HTTP or MCP
+
+`GET /portal/events` requires `X-API-Key` and returns JSON immediately. The read-only MCP tool `get_portal_events` returns the same page. Reading events leaves the buffer and viewer state unchanged.
 
 ```sh
-curl -N --fail -H "X-API-Key: $PORTAL_KEY" \
-  "$PORTAL_URL/events?agent=true&target=Kitchen&key=speaking&key=transcript"
+curl --fail -G "$PORTAL_URL/portal/events" -H "X-API-Key: $PORTAL_KEY" \
+  --data-urlencode viewer=Kitchen --data-urlencode key=transcript \
+  --data-urlencode start_time=2026-12-28T00:00:00Z \
+  --data-urlencode end_time=2026-12-28T00:05:00Z
 ```
 
-Use this stream from the runtime. Keep the API key out of browser applications and URLs. Omit `target` for all viewers or pass a public viewer ID or name. Repeat `key` to include specific top-level values. Omit it for all changes. Names can match multiple viewers. Existing public streams never receive these events.
+Equivalent MCP arguments for `get_portal_events` are shown below.
 
-New subscriptions start live. Reconnect with the last processed SSE `id` in the [Last-Event-ID header](https://html.spec.whatwg.org/multipage/server-sent-events.html#last-event-id). Portal keeps the latest 128 changes across viewers in memory. On a `reset` event, refresh the snapshot with `get_portal` and continue listening.
+```json
+{
+  "viewer": "Kitchen",
+  "key": "transcript",
+  "start_time": "2026-12-28T00:00:00Z",
+  "end_time": "2026-12-28T00:05:00Z"
+}
+```
+
+All filters are optional.
+
+- `viewer` selects a public ID or name. A name can match multiple viewers. HTTP also accepts `target` as an alias.
+- `key` selects top-level state keys. Repeat it in the URL or pass an array to MCP. Only matching keys appear in `changes`.
+- `start_time` is inclusive and `end_time` is exclusive. Use RFC 3339 timestamps with a timezone. Encode a positive offset's `+` as `%2B`. When both are supplied, the end must be later than the start.
+- `last_event_id` resumes after a previous page. Pass it with the same filters.
+
+Each page contains `events` in publication order, `last_event_id` and `truncated`. Save the returned cursor even for empty pages. It advances past unrelated events and is null before any history exists. The cursor differs from the snapshot `revision` used by `get_portal`.
+
+Portal keeps the latest 128 changes across all viewers in memory. A restart clears them. If the cursor is missing from the buffer or the requested window overlaps evicted history, `truncated` is true. Retained matches are still returned. Refresh the current state with `get_portal` and deduplicate by event ID.
+
+### Stream events over HTTP
+
+```sh
+curl -N --fail -H "X-API-Key: $PORTAL_KEY" -H "Accept: text/event-stream" \
+  "$PORTAL_URL/portal/events?viewer=Kitchen&key=speaking&key=transcript"
+```
+
+SSE starts live by default. Supplying either time bound replays the retained portion of that window. The stream continues until `end_time` or disconnect. Resume with the last processed SSE `id` in the [Last-Event-ID header](https://html.spec.whatwg.org/multipage/server-sent-events.html#last-event-id). The same viewer, key and time filters apply. A `reset` event signals a gap before retained matches are replayed.
+
+Existing clients can continue using `/events?agent=true&target=Kitchen` with the API key. Public `/events` and `/events?viewer=true` streams remain separate from agent events. Keep the API key out of browser applications and URLs.
 
 ### Outgoing webhooks
 
@@ -113,7 +146,7 @@ Verify the raw POST body with the [Standard Webhooks specification](https://gith
 
 ### Start a turn
 
-Call this handler with a decoded SSE `statechange` or a verified webhook body. Supply your runtime's queue function as `enqueue_turn`. Have it deduplicate by event ID before starting work, including across retries and restarts. Use the same filters if both transports feed one queue.
+Call this handler for each polled event, decoded SSE `statechange` or verified webhook body. Supply your runtime's queue function as `enqueue_turn`. Have it deduplicate by event ID before starting work, including across retries and restarts. Use the same filters if multiple transports feed one queue.
 
 ```python
 def on_statechange(event, viewer_id, enqueue_turn):

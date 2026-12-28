@@ -30,7 +30,7 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from . import trusted
 from .media import FORMATS, MediaRequest, ViewerMedia
-from .notifications import Notifications, configuration
+from .notifications import EventFilter, EventPage, Notifications, Timestamp, configuration
 from .viewer import MAX_OVERLAYS, Layer, Message, OverlayId, Registration, Session, Target, Viewer, ViewerReport
 
 
@@ -209,6 +209,40 @@ async def upload_media(id: str, request: Request) -> Response:
 
 async def no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
+
+
+@app.get(
+    "/portal/events", dependencies=[Depends(verify_api_key)], operation_id="get_portal_events",
+    response_model=EventPage, responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+)
+async def get_portal_events(
+    request: Request, response: Response, viewer: Target | None = None,
+    key: Annotated[list[str] | None, Query(description="Repeat to select top-level state keys.")] = None,
+    start_time: Timestamp | None = None, end_time: Timestamp | None = None,
+    last_event_id: str | None = None,
+    resume: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+    target: Annotated[Target | None, Query(include_in_schema=False)] = None,
+):
+    """Read retained state changes from start_time (inclusive) to end_time (exclusive).
+    Request text/event-stream for live SSE with optional replay. Resume with Last-Event-ID.
+    """
+    if target and viewer and target != viewer:
+        raise HTTPException(422, "Conflicting viewer and target")
+    if resume and last_event_id and resume != last_event_id:
+        raise HTTPException(422, "Conflicting event cursors")
+    cursor = resume or last_event_id
+    try:
+        filters = EventFilter(viewer or target, key or [], start_time, end_time)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    headers = {"Cache-Control": "no-store", "Vary": "Accept"}
+    accept = request.headers.get("accept", "").lower()
+    if any(item.partition(";")[0].strip() == "text/event-stream"
+           and not re.search(r";\s*q=0(?:\.0*)?\s*(?:;|$)", item) for item in accept.split(",")):
+        return EventSourceResponse(notifications.follow(filters, cursor),
+                                   headers={**headers, "X-Accel-Buffering": "no"})
+    response.headers.update(headers)
+    return notifications.read(filters, cursor)
 
 
 async def agent_subscription(

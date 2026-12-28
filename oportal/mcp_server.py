@@ -20,7 +20,9 @@ from pydantic import Field
 from starlette.applications import Starlette
 
 from .media import MediaRequest, MediaType
+from .notifications import EventFilter, EventPage, Timestamp
 from .trusted import OriginIsolation
+from .viewer import Target
 
 
 def stdio(url: str, key: str) -> None:
@@ -29,7 +31,7 @@ def stdio(url: str, key: str) -> None:
 
 
 def http_app() -> Starlette:
-    from .main import KEY, MAX_HTML_MB, MAX_UPLOAD_MIB, FileInfo, app, extensions, file_path, lifespan, media, save_file
+    from .main import KEY, MAX_HTML_MB, MAX_UPLOAD_MIB, FileInfo, app, extensions, file_path, lifespan, media, notifications, save_file
 
     class ApiKeyVerifier(TokenVerifier):
         async def verify_token(self, token: str) -> AccessToken | None:
@@ -45,11 +47,28 @@ def http_app() -> Starlette:
         httpx_client_kwargs={"headers": {"X-API-Key": KEY.decode()}},
         forward_client_headers=False,
         route_maps=[
+            RouteMap(methods=["GET"], pattern=r"^/portal/events$", mcp_type=MCPType.EXCLUDE),
             RouteMap(methods=["POST"], pattern=r"^/portal/media$", mcp_type=MCPType.EXCLUDE),
             RouteMap(methods=["POST", "PUT"], pattern=r"^/files", mcp_type=MCPType.EXCLUDE),
             RouteMap(methods=["GET"], pattern=r"^/files/", mcp_type=MCPType.EXCLUDE),
         ],
     )
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
+    async def get_portal_events(
+        viewer: Target | None = None, key: str | list[str] | None = None,
+        start_time: Timestamp | None = None, end_time: Timestamp | None = None,
+        last_event_id: str | None = None,
+    ) -> EventPage:
+        """Poll retained changes by viewer ID or name and one or more state keys.
+        RFC 3339 start_time is inclusive, end_time exclusive. Resume with last_event_id.
+        If truncated, refresh state with get_portal."""
+        keys = [key] if isinstance(key, str) else key or []
+        try:
+            filters = EventFilter(viewer, keys, start_time, end_time)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+        return notifications.read(filters, last_event_id)
 
     # Video has no inline MCP content type. Hold it only until the first read or expiry.
     videos: dict[str, tuple[bytes, str]] = {}

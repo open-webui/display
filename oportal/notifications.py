@@ -5,16 +5,51 @@ import base64
 import hmac
 import json
 import logging
+import re
 import secrets
 import time
 from collections import deque
 from collections.abc import AsyncIterator
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Annotated
 from urllib.parse import urlsplit
 
 import httpx2
-from fastapi.sse import ServerSentEvent
-from pydantic import BaseModel, Field, SecretStr, TypeAdapter, ValidationError, field_validator
+from fastapi.sse import KEEPALIVE_COMMENT, ServerSentEvent, format_sse_event
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, SecretStr, TypeAdapter, ValidationError, field_validator
+
+
+def timestamp(value):
+    # Pydantic also accepts Unix timestamps and dates. Require a zoned date-time on the wire.
+    if isinstance(value, datetime):
+        return value
+    if not isinstance(value, str) or not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})", value
+    ):
+        raise ValueError("Expected an RFC 3339 timestamp with a timezone")
+    return value
+
+
+Timestamp = Annotated[AwareDatetime, BeforeValidator(timestamp)]
+
+
+@dataclass(frozen=True)
+class EventFilter:
+    viewer: str | None
+    keys: list[str]
+    start: datetime | None
+    end: datetime | None
+
+    def __post_init__(self):
+        if self.start and self.end and self.end <= self.start:
+            raise ValueError("end_time must be later than start_time")
+
+
+class EventPage(BaseModel):
+    events: list[dict] = Field(description="Matching state changes in publication order.")
+    last_event_id: str | None = Field(description="Resume after this cursor with the same filters.")
+    truncated: bool = Field(description="The requested history may extend beyond the replay buffer.")
 
 
 class Webhook(BaseModel, extra="forbid", strict=True):
@@ -102,6 +137,7 @@ class Notifications:
     def __init__(self, hooks: list[Webhook]):
         self.hooks = hooks
         self.recent: deque[dict] = deque(maxlen=128)
+        self.evicted_at: datetime | None = None
         self.wake = asyncio.Event()
         self.workers: list[asyncio.Task] = []
         self.queues: list[asyncio.Queue] = []
@@ -126,6 +162,7 @@ class Notifications:
         self.workers.clear()
         self.queues.clear()
         self.recent.clear()
+        self.evicted_at = None
         self.wake = asyncio.Event()
 
     def publish(self, viewer, revision: int, timestamp: datetime, changes: dict):
@@ -136,6 +173,8 @@ class Notifications:
             "timestamp": timestamp.isoformat(), "viewer": {"id": viewer.id, "name": viewer.name},
             "changes": changes,
         }
+        if len(self.recent) == self.recent.maxlen:
+            self.evicted_at = datetime.fromisoformat(self.recent[0]["timestamp"])
         self.recent.append(event)
         self.wake.set()
         self.wake = asyncio.Event()
@@ -146,6 +185,55 @@ class Notifications:
                     queue.put_nowait(selected)
                 except asyncio.QueueFull:
                     logging.warning("Webhook %d full, dropped %s", index, event["id"])
+
+    def read(self, filters: EventFilter, cursor: str | None = None) -> EventPage:
+        batch = list(self.recent)
+        truncated = self.evicted_at is not None and (filters.start is None or filters.start <= self.evicted_at)
+        if cursor:
+            offset = next((i + 1 for i, item in enumerate(batch) if item["id"] == cursor), None)
+            truncated = offset is None
+            if offset is None:
+                cursor = None
+            else:
+                batch = batch[offset:]
+        matches = []
+        for event in batch:
+            at = datetime.fromisoformat(event["timestamp"])
+            if filters.end and at >= filters.end:
+                continue
+            # Advance past nonmatching keys and viewers too, so quiet filters can keep up.
+            cursor = event["id"]
+            if filters.start and at < filters.start:
+                continue
+            if selected := select(event, filters.viewer, filters.keys):
+                matches.append(selected)
+        return EventPage(events=matches, last_event_id=cursor, truncated=truncated)
+
+    def follow(self, filters: EventFilter, cursor: str | None) -> AsyncIterator[bytes]:
+        # Take the first snapshot synchronously, before the response sends its headers.
+        if not cursor and not filters.start and not filters.end and self.recent:
+            cursor = self.recent[-1]["id"]
+        return self._follow(filters, self.read(filters, cursor), self.wake)
+
+    async def _follow(self, filters: EventFilter, page: EventPage, wake: asyncio.Event) -> AsyncIterator[bytes]:
+        while not self.closed:
+            if page.truncated:
+                yield format_sse_event(event="reset", id="", data_str='{"reason":"history truncated"}')
+            for event in page.events:
+                yield format_sse_event(event="statechange", id=event["id"], data_str=json.dumps(event))
+            while not wake.is_set():
+                timeout = 15.0
+                if filters.end:
+                    timeout = min(timeout, (filters.end - datetime.now(UTC)).total_seconds())
+                    if timeout <= 0:
+                        return
+                try:
+                    await asyncio.wait_for(wake.wait(), timeout)
+                except TimeoutError:
+                    if not filters.end or datetime.now(UTC) < filters.end:
+                        yield KEEPALIVE_COMMENT
+            wake = self.wake
+            page = self.read(filters, page.last_event_id)
 
     def subscribe(self, viewer: str | None, keys: list[str], last_id: str | None) -> AsyncIterator[ServerSentEvent]:
         # Record the cursor before sending HTTP headers. Readers share one bounded replay buffer.

@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.1] - 2026-12-28
+
+### Added
+
+- Poll viewer state changes with authenticated `GET /portal/events` or the read-only `get_portal_events` MCP tool. Filter by viewer, keys and time range, and resume with an event ID.
+- Stream the same events with `Accept: text/event-stream`. Both polling and streaming signal gaps in retained history. Existing `/events` clients continue to work.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added
