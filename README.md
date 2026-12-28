@@ -39,17 +39,18 @@ uvx oportal@latest --host 0.0.0.0 --admin-api-key open-sesame --api-key agent-00
 2. On the computer, open [Admin](http://localhost:8000/admin) in a new tab and sign in with `open-sesame`.
 3. Under **Viewers**, find the matching code, name the browser `Kitchen` and click **Approve**.
 
-##### Show a world clock
-
-Paste this prompt into any agent that can make HTTP requests. If it runs on another machine, replace `localhost` with the Portal host. **No MCP setup required.**
-
-> Turn the Kitchen screen into a world clock. Make the local time and date big enough to read across the room. Below, show the time in New York, London, and Tokyo with a sun or moon for each city. Use Portal at http://localhost:8000. The API spec is at `/openapi.json`. Send `agent-007` in the `X-API-Key` header.
-
-For everyday use, [create a key](GUIDE.md#api-keys) limited to Kitchen and store it in your agent’s environment. Keep the admin key private.
-
-**Prefer [MCP](GUIDE.md#mcp)?** It’s on by default. In Open WebUI or another compatible client, add `http://localhost:8000/mcp` as a Streamable HTTP server with your agent key as the bearer token.
-
 </details>
+
+### Connect your agent
+
+If your agent can make HTTP requests, just point it at your Portal URL and give it an [agent API key](GUIDE.md#api-keys). Try this with the local demo.
+
+```text
+Use Portal at http://localhost:8000 to show a world clock on Kitchen.
+Read /openapi.json and send agent-007 in the X-API-Key header.
+```
+
+**[MCP](GUIDE.md#mcp)** is also available by default. In Open WebUI or another MCP client, choose **Streamable HTTP**, append `/mcp` to your Portal URL, and use your agent key as the bearer token.
 
 [Portal guide](GUIDE.md) · [Examples](examples/README.md) · [API keys](GUIDE.md#api-keys) · [Browser API](GUIDE.md#browser-api) · [API reference](http://localhost:8000/docs) · [Upgrading from Display](GUIDE.md#upgrading-from-display) · [Changelog](CHANGELOG.md)
 
