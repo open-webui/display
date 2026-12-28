@@ -12,7 +12,7 @@ Connect to Open WebUI via MCP and ask.
 > Put live departures by the front door.<br>
 > Turn this chat into a live project board on the office TV.
 
-[Explore the gallery](examples/index.html) · [Getting started](GUIDE.md)
+[Browse examples](examples/README.md) · [Getting started](GUIDE.md)
 
 ## Try Portal
 

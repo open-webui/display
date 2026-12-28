@@ -1,8 +1,8 @@
 # Portal examples
 
-Open the [live gallery](index.html) from a local checkout to try all 26 examples. Start with [Morning Briefing](index.html#morning-briefing), [Family Dashboard](index.html#family-dashboard), [Bedside Clock](index.html#bedside-clock) or [Translate](index.html#live-translator).
+Start with [Morning Briefing](morning-briefing/), [Family Dashboard](family-dashboard/), [Bedside Clock](bedside-clock/) or [Translate](live-translator/). Each folder has standalone HTML, a Python launcher and a prompt for your agent.
 
-The previews run in sandboxed frames without an API key. Each folder has standalone HTML, a Python launcher and a prompt for your agent.
+To preview all 26 examples in the live gallery, clone or download the repository and open `examples/index.html` in your browser. No server or API key required.
 
 ## Run an example
 
