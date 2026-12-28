@@ -2,11 +2,9 @@
 
 **Turn any browser into a physical interface for your AI agents.**
 
-Most rooms already have a phone, tablet, laptop, or TV that can run Portal. No dedicated hardware or native app required.
+Most rooms already have a phone, tablet, laptop, or TV that can run Portal. No dedicated hardware or native app required. Just tell your agent what you want and where you want it.
 
 Finally, a job for that old tablet in your drawer. We have JARVIS at home.
-
-Your agent writes HTML on the fly. Portal puts it on the screen you choose. A tap can send your answer back to the agent.
 
 > Show my morning briefing in the kitchen.<br>
 > Put live departures by the front door.<br>
