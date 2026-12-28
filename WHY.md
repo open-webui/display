@@ -10,13 +10,19 @@ Portal gives your agent that place. Open Portal in a browser, name that screen o
 
 You can get on with something else and glance over when you want to know how it’s going. If the agent needs a decision from you, it can [put the question on the screen](examples/approval-terminal/) and wait for your answer.
 
-One chat window is easy enough to check. It gets harder with every agent you add, and with every hour they can work without you.
+## Isn’t chat good enough?
+
+Chat is a good way to ask for something. It’s a bad place to keep it. Ask for a cooking schedule in the morning, and by dinner it’s forty messages up, along with every change you made since. A screen shows the schedule as it stands now.
+
+You also have to remember to go back and read a chat, and there’s one more to check for every agent you run. A timer next to the oven is there when you turn around, and nobody has to explain what it’s for.
+
+That matters to everyone else in the kitchen, too. They can’t glance at your conversation with an agent, but they can all see the screen, including the people who’ve never used AI.
 
 ## The hardware is already there
 
 Getting an agent into your kitchen sounds like a hardware problem. Somebody would have to design a device, manufacture it, ship it and persuade you to find room for it on the counter.
 
-Most of that has already happened. The TV faces the couch, the second monitor sits next to your work, and the old phone in your drawer has a camera, a microphone and a speaker. Any screen with a compatible browser can be a Portal, so for many people the marginal hardware cost is **$0**.
+Most of that has already happened. The TV faces the couch, the second monitor sits next to your work, and the old phone in your drawer has a camera, a microphone and a speaker. If you allow it, an agent can use those to notice things you’d never type into a chat. Any screen with a compatible browser can be a Portal, so for many people the marginal hardware cost is **$0**.
 
 For a room that doesn’t have a screen yet, a used tablet costs about as much as a bare board with a touchscreen.
 
