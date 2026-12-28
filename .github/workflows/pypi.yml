@@ -17,35 +17,44 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
-      publish: ${{ steps.check.outputs.publish }}
+      portal: ${{ steps.check.outputs.oportal }}
+      alias: ${{ steps.check.outputs.odisplay }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
-      - name: Check version on PyPI
+      - name: Check versions on PyPI
         id: check
         run: |
-          version=$(uv version --short)
-          status=$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/odisplay/$version/json?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
-          case "$status" in
-            200) echo "odisplay $version already published" ;;
-            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
-            *) echo "PyPI returned $status" && exit 1 ;;
-          esac
+          check_version() {
+            name=$1
+            version=$(uv version --project "$2" --short)
+            status=$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/$name/$version/json?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+            case "$status" in
+              200) echo "$name $version already published" ;;
+              404) echo "$name=true" >> "$GITHUB_OUTPUT" ;;
+              *) echo "PyPI returned $status" && exit 1 ;;
+            esac
+          }
+          check_version oportal .
+          check_version odisplay compat/odisplay
       - uses: actions/setup-node@v4
-        if: steps.check.outputs.publish == 'true'
+        if: steps.check.outputs.oportal == 'true'
         with:
           node-version: 22
-      - name: Build distributions
-        if: steps.check.outputs.publish == 'true'
+      - name: Build Portal
+        if: steps.check.outputs.oportal == 'true'
         run: |
           npm ci
           npm run check
           npm run build
           uv build
+      - name: Build compatibility package
+        if: steps.check.outputs.odisplay == 'true'
+        run: uv build compat/odisplay --out-dir dist
       - uses: actions/upload-artifact@v4
-        if: steps.check.outputs.publish == 'true'
+        if: steps.check.outputs.oportal == 'true' || steps.check.outputs.odisplay == 'true'
         with:
           name: dist
           path: dist/
@@ -53,7 +62,7 @@ jobs:
 
   publish:
     needs: build
-    if: needs.build.outputs.publish == 'true'
+    if: needs.build.outputs.portal == 'true' || needs.build.outputs.alias == 'true'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -64,4 +73,9 @@ jobs:
           name: dist
           path: dist/
       - uses: astral-sh/setup-uv@v7
-      - run: uv publish --trusted-publishing always
+      - name: Publish Portal
+        if: needs.build.outputs.portal == 'true'
+        run: uv publish --trusted-publishing always dist/oportal-*
+      - name: Publish compatibility package
+        if: needs.build.outputs.alias == 'true'
+        run: uv publish --trusted-publishing always dist/odisplay-*

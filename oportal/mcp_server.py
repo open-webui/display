@@ -1,4 +1,4 @@
-"""Serve Display and MCP together, or connect a stdio client to a running Display."""
+"""Serve Portal and MCP together, or connect a stdio client to a running Portal."""
 
 import base64
 import io
@@ -17,7 +17,7 @@ from starlette.applications import Starlette
 
 def stdio(url: str, key: str) -> None:
     client = Client(f"{url}/mcp", auth=key)
-    create_proxy(client, name="Display").run(transport="stdio", show_banner=False)
+    create_proxy(client, name="Portal").run(transport="stdio", show_banner=False)
 
 
 def http_app() -> Starlette:
@@ -27,7 +27,7 @@ def http_app() -> Starlette:
         async def verify_token(self, token: str) -> AccessToken | None:
             if not secrets.compare_digest(token.encode(), KEY):
                 return None
-            return AccessToken(token=token, client_id="display", scopes=[])
+            return AccessToken(token=token, client_id="portal", scopes=[])
 
     # MCP arguments are JSON. Adapt multipart uploads and binary responses below.
     mcp = FastMCP.from_fastapi(

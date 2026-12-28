@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-12-27
+
+### Changed
+
+- Renamed Open WebUI Display to Open WebUI Portal. Install `oportal` and run `oportal`. The `odisplay` command is an alias.
+- **Breaking change** — use `/portal` in place of `/display`, including data and history routes. MCP tools now use `portal` in their names. Update live HTML to use `portal.data` and `portal.ondata`.
+- Rename `DISPLAY_*` settings to `PORTAL_*`, `display.key` to `portal.key` and the `odisplay` configuration directory to `oportal`. Reuse the existing data directory or Docker volume to keep saved screens and media.
+
 ## [0.1.10] - 2026-12-26
 
 ### Fixed

@@ -3,5 +3,5 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 
 export default {
   preprocess: vitePreprocess(),
-  kit: { adapter: adapter({ pages: 'odisplay/build' }) }
+  kit: { adapter: adapter({ pages: 'oportal/build' }) }
 };

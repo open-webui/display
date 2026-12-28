@@ -7,8 +7,8 @@
 !vite.config.ts
 !src/
 !src/**
-!odisplay/
-!odisplay/*.py
+!oportal/
+!oportal/*.py
 !pyproject.toml
 !uv.lock
 !LICENSE

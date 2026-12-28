@@ -1,0 +1,20 @@
+[project]
+name = "odisplay"
+version = "0.2.0"
+description = "Compatibility package for Open WebUI Portal. Install oportal for new deployments."
+requires-python = ">=3.12"
+license = "AGPL-3.0-only"
+dependencies = ["oportal>=0.2.0"]
+
+[project.optional-dependencies]
+mcp = ["oportal[mcp]>=0.2.0"]
+
+[project.urls]
+Repository = "https://github.com/open-webui/display"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true

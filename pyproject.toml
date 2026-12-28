@@ -1,7 +1,7 @@
 [project]
-name = "odisplay"
-version = "0.1.10"
-description = "Turn any screen into a visual interface for your agents."
+name = "oportal"
+version = "0.2.0"
+description = "Open WebUI Portal turns any screen into a visual interface for your agents."
 readme = "README.md"
 authors = [{ name = "Open WebUI, Inc." }]
 requires-python = ">=3.12"
@@ -27,14 +27,15 @@ Repository = "https://github.com/open-webui/display"
 Changelog = "https://github.com/open-webui/display/blob/main/CHANGELOG.md"
 
 [project.scripts]
-odisplay = "odisplay.cli:main"
+oportal = "oportal.cli:main"
+odisplay = "oportal.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build]
-artifacts = ["/odisplay/build"]
+artifacts = ["/oportal/build"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/odisplay", "/CHANGELOG.md", "/src", "/package*.json", "/svelte.config.js", "/tsconfig.json", "/vite.config.ts", "/main.py"]
+include = ["/oportal", "/CHANGELOG.md", "/src", "/package*.json", "/svelte.config.js", "/tsconfig.json", "/vite.config.ts", "/main.py"]

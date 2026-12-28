@@ -60,7 +60,7 @@
     if (loading) return;
     loading = true;
     error = '';
-    stream = new EventSource('/display/history/events', {
+    stream = new EventSource('/portal/history/events', {
       fetch: (url, init) => fetch(url, {
         ...init, redirect: 'error', headers: { ...init.headers, 'X-API-Key': key }
       })
@@ -123,7 +123,7 @@
     const value = title.trim();
     if (!value || value === item.title) return;
     try {
-      const response = await fetch('/display/history/' + item.id, {
+      const response = await fetch('/portal/history/' + item.id, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-API-Key': key },
         body: JSON.stringify({ title: value })
       });
@@ -146,7 +146,7 @@
     if (!target || deleting) return;
     deleting = true;
     try {
-      const response = await fetch('/display/history/' + target.id, {
+      const response = await fetch('/portal/history/' + target.id, {
         method: 'DELETE', headers: { 'X-API-Key': key }
       });
       if (!response.ok) throw Error();
@@ -164,7 +164,7 @@
     menu.hidePopover();
     publishing = true;
     try {
-      const response = await fetch('/display/history/' + item.id, {
+      const response = await fetch('/portal/history/' + item.id, {
         method: 'POST', headers: { 'X-API-Key': key }
       });
       if (!response.ok) throw Error();
@@ -215,7 +215,7 @@
   });
 </script>
 
-<svelte:head><title>Display · Admin</title></svelte:head>
+<svelte:head><title>Portal · Admin</title></svelte:head>
 <svelte:window onkeydown={navigate} />
 
 {#if !screens}
@@ -229,7 +229,7 @@
       drawer ? 'flex' : 'hidden', !collapsed && 'md:flex']}>
       <div class="flex h-[38px] shrink-0 items-center gap-1 px-1">
         <a class="tip below start mr-auto grid size-8.5 place-items-center rounded-xl hover:bg-base-100 dark:hover:bg-base-900"
-          href="/" target="_blank" rel="noopener" aria-label="Open viewer">
+          href="/" target="_blank" rel="noopener" aria-label="Open Portal viewer">
           <img src={logo} class="size-5 rounded-full dark:invert" alt="" />
         </a>
         <button class="icon tip below start size-7.5" aria-label="Close sidebar"

@@ -10,8 +10,8 @@ FROM python:3.12-alpine AS base
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY pyproject.toml uv.lock README.md LICENSE ./
-COPY odisplay/ odisplay/
-COPY --from=frontend /app/odisplay/build ./odisplay/build
+COPY oportal/ oportal/
+COPY --from=frontend /app/oportal/build ./oportal/build
 ENV PATH="/app/.venv/bin:$PATH"
 RUN mkdir /app/data && chown 10001:10001 /app/data
 EXPOSE 8000
@@ -21,10 +21,10 @@ FROM base AS mcp
 RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0,source=/uv,target=/bin/uv \
     uv sync --locked --no-dev --no-cache --extra mcp
 USER 10001:10001
-CMD ["odisplay", "mcp", "--transport", "streamable-http"]
+CMD ["oportal", "mcp", "--transport", "streamable-http"]
 
 FROM base AS default
 RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0,source=/uv,target=/bin/uv \
     uv sync --locked --no-dev --no-cache
 USER 10001:10001
-CMD ["odisplay", "run"]
+CMD ["oportal", "run"]

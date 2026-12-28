@@ -1,6 +1,6 @@
 <script lang="ts">
   import mediaFrame from './media.html?raw';
-  import display from '$lib/display.html?raw';
+  import portal from '$lib/portal.html?raw';
 
   let { id, apiKey, draft, thumbnail = false, ready = $bindable(false), duration = $bindable(null) }: {
     id: number;
@@ -54,7 +54,7 @@
     async function load() {
       let content = edited;
       if (content === undefined) {
-        const response = await fetch('/display/history/' + revision, { headers, signal });
+        const response = await fetch('/portal/history/' + revision, { headers, signal });
         if (!response.ok) throw Error();
         const page = await response.json();
         if (signal.aborted) return;
@@ -79,7 +79,7 @@
       }
       if (signal.aborted) return;
       files = mediaFiles;
-      html = display.replace('__DATA__', 'null') + content;
+      html = portal.replace('__DATA__', 'null') + content;
       srcdoc = files.size ? mediaFrame : html;
       ready = true;
     }

@@ -12,20 +12,20 @@ def server_options(command):
     command = click.option("--no-persist", is_flag=True, help="Keep the screen and history in memory only.")(command)
     command = click.option("--isolated", is_flag=True, help="Ignore system and user configuration.")(command)
     command = click.option("--cwd", type=click.Path(exists=True, file_okay=False, path_type=Path),
-                           help="Working directory for display.key and data/.")(command)
+                           help="Working directory for portal.key and data/.")(command)
     command = click.option("--config", type=click.Path(exists=True, dir_okay=False, path_type=Path),
                            help="Use this TOML file instead of the user config.")(command)
-    command = click.option("--api-key", help="API key (or set DISPLAY_KEY).")(command)
+    command = click.option("--api-key", help="API key (or set PORTAL_KEY).")(command)
     command = click.option("--port", type=click.IntRange(0, 65535), help="Bind port (default 8000).")(command)
     return click.option("--host", help="Bind host (default 0.0.0.0).")(command)
 
 
 @click.group(invoke_without_command=True)
-@click.version_option(package_name="odisplay")
+@click.version_option(package_name="oportal")
 @server_options
 @click.pass_context
 def main(ctx: click.Context, **options) -> None:
-    """Run Open WebUI Display. Defaults to the run command."""
+    """Run Open WebUI Portal. Defaults to the run command."""
     if ctx.invoked_subcommand is None:
         ctx.invoke(run, **options)
     else:
@@ -43,7 +43,7 @@ def run(**options) -> None:
 @click.option("--transport", type=click.Choice(["stdio", "streamable-http"]), default="stdio", show_default=True)
 @server_options
 def mcp(transport: str, **options) -> None:
-    """Connect over stdio or serve Display with MCP over HTTP."""
+    """Connect over stdio or serve Portal with MCP over HTTP."""
     start(transport=transport, **options)
 
 
@@ -55,18 +55,18 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
         except ModuleNotFoundError as exc:
             if exc.name != "fastmcp":
                 raise
-            raise click.ClickException("Install odisplay[mcp] or run uvx --from 'odisplay[mcp]@latest' odisplay mcp") from exc
+            raise click.ClickException("Install oportal[mcp] or run uvx --from 'oportal[mcp]@latest' oportal mcp") from exc
 
     if transport != "stdio":
-        click.echo(f"Open WebUI Display v{version('odisplay')}")
+        click.echo(f"Open WebUI Portal v{version('oportal')}")
 
     # A remote stdio target must never receive a local key implicitly.
-    url = os.getenv("DISPLAY_URL")
+    url = os.getenv("PORTAL_URL")
     remote = transport == "stdio" and bool(url)
     settings = {}
     home = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
-    system = Path("/etc/odisplay/config.toml")
-    user = config or home / "odisplay/config.toml"
+    system = Path("/etc/oportal/config.toml")
+    user = config or home / "oportal/config.toml"
     try:
         if not isolated and not remote and system.is_file():
             settings.update(tomllib.loads(system.read_text(encoding="utf-8")))
@@ -76,10 +76,10 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
             os.chdir(cwd)
 
         if api_key is None:
-            api_key = os.getenv("DISPLAY_KEY")
-            key_file = os.getenv("DISPLAY_KEY_FILE")
+            api_key = os.getenv("PORTAL_KEY")
+            key_file = os.getenv("PORTAL_KEY_FILE")
             if api_key is not None and key_file is not None:
-                raise click.UsageError("DISPLAY_KEY and DISPLAY_KEY_FILE are mutually exclusive.")
+                raise click.UsageError("PORTAL_KEY and PORTAL_KEY_FILE are mutually exclusive.")
             if key_file:
                 api_key = Path(key_file).read_text().strip()
 
@@ -87,7 +87,7 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
         if api_key is not None and not isinstance(api_key, str):
             raise click.UsageError("api_key must be a string.")
 
-        saved = Path("display.key")
+        saved = Path("portal.key")
         if not api_key and not remote:
             if not saved.exists() and transport != "stdio":
                 with os.fdopen(os.open(saved, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
@@ -100,7 +100,7 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
         raise click.ClickException(str(exc)) from exc
 
     if not api_key or not api_key.strip():
-        raise click.UsageError("Set DISPLAY_KEY or pass --api-key.")
+        raise click.UsageError("Set PORTAL_KEY or pass --api-key.")
     if transport == "stdio":
         mcp_server.stdio((url or "http://127.0.0.1:8000").rstrip("/"), api_key)
         return
@@ -111,13 +111,13 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
         raise click.UsageError("Expected a host string and a port between 0 and 65535.")
 
     if no_persist:
-        os.environ["DISPLAY_PERSIST"] = "0"
-    os.environ["DISPLAY_KEY"] = api_key
-    from .main import DisplayServer, app
+        os.environ["PORTAL_PERSIST"] = "0"
+    os.environ["PORTAL_KEY"] = api_key
+    from .main import PortalServer, app
 
     server = mcp_server.http_app() if transport else app
     uvicorn_config = uvicorn.Config(server, host=host, port=port, proxy_headers=False)
     try:
-        DisplayServer(uvicorn_config).run()
+        PortalServer(uvicorn_config).run()
     except KeyboardInterrupt:
         pass

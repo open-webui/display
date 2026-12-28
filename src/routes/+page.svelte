@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import display from '$lib/display.html?raw';
+  import portal from '$lib/portal.html?raw';
   import Standby from '$lib/Standby.svelte';
 
   let html = $state<string | null>(null);
@@ -19,8 +19,8 @@
 
   function setIdle(hidden: boolean) {
     idle = hidden;
-    document.documentElement.toggleAttribute('data-display-idle', hidden);
-    frame?.contentWindow?.postMessage({ displayIdle: hidden }, '*');
+    document.documentElement.toggleAttribute('data-portal-idle', hidden);
+    frame?.contentWindow?.postMessage({ portalIdle: hidden }, '*');
   }
 
   function showCursor(event?: Pick<PointerEvent, 'type' | 'screenX' | 'screenY'>) {
@@ -36,12 +36,12 @@
 
   function onMessage(event: MessageEvent) {
     if (!frame || event.source !== frame.contentWindow) return;
-    if (event.data?.displayPointer) showCursor(event.data.displayPointer);
-    if (event.data === 'display:ready') {
+    if (event.data?.portalPointer) showCursor(event.data.portalPointer);
+    if (event.data === 'portal:ready') {
       ready = true;
       setIdle(idle);
       if (pendingData) {
-        frame.contentWindow?.postMessage({ displayData: pendingData }, '*');
+        frame.contentWindow?.postMessage({ portalData: pendingData }, '*');
         pendingData = null;
       }
     }
@@ -131,12 +131,12 @@
       const { content, data } = JSON.parse(event.data);
       ready = false;
       pendingData = null;
-      html = content === null ? null : display.replace('__DATA__', encodeURIComponent(JSON.stringify(data))) + content;
+      html = content === null ? null : portal.replace('__DATA__', encodeURIComponent(JSON.stringify(data))) + content;
       revision++;
     };
     stream.addEventListener('data', event => {
       const data = JSON.parse(event.data);
-      if (ready) frame?.contentWindow?.postMessage({ displayData: data }, '*');
+      if (ready) frame?.contentWindow?.postMessage({ portalData: data }, '*');
       else pendingData = data;
     });
     let resizeTimer: number;
@@ -155,13 +155,13 @@
       document.removeEventListener('fullscreenchange', reportViewer);
       clearTimeout(resizeTimer);
       clearTimeout(timer);
-      document.documentElement.removeAttribute('data-display-idle');
+      document.documentElement.removeAttribute('data-portal-idle');
     };
   });
 </script>
 
 <svelte:window onpointermove={showCursor} onpointerdown={showCursor} onmessage={onMessage} />
-<svelte:head><title>Display</title></svelte:head>
+<svelte:head><title>Portal</title></svelte:head>
 
 {#if html === null}
   <Standby {status} {dark} {toggleTheme} />

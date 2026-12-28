@@ -13,6 +13,6 @@
   :fullscreen .enter-fullscreen, :root:not(:fullscreen) .exit-fullscreen { display: none }
 }
 
-:root[data-display-idle], :root[data-display-idle] * {
+:root[data-portal-idle], :root[data-portal-idle] * {
   cursor: none !important;
 }

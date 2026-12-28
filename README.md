@@ -1,25 +1,37 @@
-# Display
+# Portal
 
 **Bring AI into the room.**
 
-Turn any screen into a visual interface for your agents.
+Open WebUI Portal turns any screen into a visual interface for your agents.
 
 ## Run
 
 ```sh
-uvx odisplay@latest
+uvx oportal@latest
 ```
 
 Open [localhost:8000](http://localhost:8000) fullscreen, or use `http://<server-ip>:8000` on another device.
 
-Use a trusted LAN or VPN. Anyone who can reach Display can see the live screen, data and linked media.
+Use a trusted LAN or VPN. Anyone who can reach Portal can see the live screen, data and linked media.
+
+<details>
+<summary>Upgrading from Display</summary>
+
+The `odisplay` command now runs `oportal`. Both commands use Portal's configuration and API.
+
+- Before starting Portal, rename `display.key` to `portal.key` to keep your key. Rename `DISPLAY_*` variables to `PORTAL_*` and move `config.toml` from the `odisplay` directory to `oportal` under `/etc` or `~/.config`.
+- Keep the same data directory. With Docker, mount your existing volume (for example, `-v display-data:/app/data`) when switching to `ghcr.io/open-webui/portal`.
+- Replace `/display` with `/portal` in requests and `display` with `portal` in MCP tool names, including `get_portal`, `set_portal` and `set_portal_data`.
+- Update saved HTML that uses `display.data` or `display.ondata` to use `portal.data` or `portal.ondata`. Portal leaves stored HTML unchanged.
+
+</details>
 
 ## Send HTML
 
-Give agents the server URL (`DISPLAY_URL`) and the key in `display.key` (`DISPLAY_KEY`).
+Give agents the server URL (`PORTAL_URL`) and the key in `portal.key` (`PORTAL_KEY`).
 
 ```sh
-curl "$DISPLAY_URL/display" -H "X-API-Key: $DISPLAY_KEY" \
+curl "$PORTAL_URL/portal" -H "X-API-Key: $PORTAL_KEY" \
   --json '{"content":"<h1 style=\"font:8vw system-ui\">Hello, room.</h1>"}'
 ```
 
@@ -34,8 +46,8 @@ Send `{"overlay":true,"content":"<mark>Meeting in 5 minutes</mark>"}` to connect
 <details>
 <summary>Live data and media</summary>
 
-- `GET /display` returns HTML, data and each viewer’s size, theme and fullscreen state.
-- `POST /display/data` updates `display.data` and calls `display.ondata` without reloading the page.
+- `GET /portal` returns HTML, data and each viewer’s size, theme and fullscreen state.
+- `POST /portal/data` updates `portal.data` and calls `portal.ondata` without reloading the page.
 - `POST /files` uploads media for your HTML.
 
 </details>
@@ -46,36 +58,36 @@ Send `{"overlay":true,"content":"<mark>Meeting in 5 minutes</mark>"}` to connect
 ### MCP
 
 ```sh
-uvx --from 'odisplay[mcp]@latest' odisplay mcp --transport streamable-http
+uvx --from 'oportal[mcp]@latest' oportal mcp --transport streamable-http
 ```
 
-Connect to `$DISPLAY_URL/mcp` with `Authorization: Bearer $DISPLAY_KEY`. For stdio, omit `--transport streamable-http` and set `DISPLAY_URL` and `DISPLAY_KEY` in the client.
+Connect to `$PORTAL_URL/mcp` with `Authorization: Bearer $PORTAL_KEY`. For stdio, omit `--transport streamable-http` and set `PORTAL_URL` and `PORTAL_KEY` in the client.
 
 ### Docker on Linux
 
 ```sh
-export DISPLAY_KEY="$(openssl rand -hex 32)"
+export PORTAL_KEY="$(openssl rand -hex 32)"
 docker run -d --pull=always --network host --restart unless-stopped \
-  -e DISPLAY_KEY -v display-data:/app/data ghcr.io/open-webui/display:latest
+  -e PORTAL_KEY -v portal-data:/app/data ghcr.io/open-webui/portal:latest
 ```
 
 Use `:mcp` to include MCP.
 
 ### From source
 
-Run `npm ci && npm run build` with Node 22.12+, then `uv run odisplay`.
+Run `npm ci && npm run build` with Node 22.12+, then `uv run oportal`.
 
 ### Configuration
 
-Set your own key with `DISPLAY_KEY` or `DISPLAY_KEY_FILE`. Display restores the live screen on restart. Use `--no-persist` for an in-memory session.
+Set your own key with `PORTAL_KEY` or `PORTAL_KEY_FILE`. Portal restores the live screen on restart. Use `--no-persist` for an in-memory session.
 
-If CORS blocks a public HTTPS feed, use `fetch('/proxy?url=' + encodeURIComponent(url))`. Restrict hosts with a comma-separated list or disable the proxy with `DISPLAY_PROXY_ALLOWED_HOSTS=''`. Anyone who can reach Display can read responses fetched with `DISPLAY_PROXY_HEADERS`.
+If CORS blocks a public HTTPS feed, use `fetch('/proxy?url=' + encodeURIComponent(url))`. Restrict hosts with a comma-separated list or disable the proxy with `PORTAL_PROXY_ALLOWED_HOSTS=''`. Anyone who can reach Portal can read responses fetched with `PORTAL_PROXY_HEADERS`.
 
 ```sh
-DISPLAY_DATA=data/
-DISPLAY_PERSIST=1
-DISPLAY_HISTORY_LIMIT=50
-DISPLAY_PROXY_ALLOWED_HOSTS='*'
+PORTAL_DATA=data/
+PORTAL_PERSIST=1
+PORTAL_HISTORY_LIMIT=50
+PORTAL_PROXY_ALLOWED_HOSTS='*'
 MAX_HTML_MB=2
 MAX_PROXY_MB=2
 MAX_UPLOAD_MIB=500

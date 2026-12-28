@@ -18,7 +18,7 @@
   onMount(() => {
     dialog.showModal();
     const controller = new AbortController();
-    fetch('/display/history/' + id, { headers: { 'X-API-Key': apiKey }, signal: controller.signal })
+    fetch('/portal/history/' + id, { headers: { 'X-API-Key': apiKey }, signal: controller.signal })
       .then(async response => {
         if (!response.ok) throw Error();
         const page = await response.json();
@@ -32,7 +32,7 @@
     if (!changed || saving) return;
     saving = true;
     try {
-      const response = await fetch('/display/history', {
+      const response = await fetch('/portal/history', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-API-Key': apiKey },
         body: JSON.stringify({ content: draft, title: title || null, duration })

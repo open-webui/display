@@ -29,7 +29,7 @@
 
 <div class="grid h-dvh grid-rows-[4rem_1fr_4rem]">
   <header class="flex items-center gap-2 px-5">
-    <img src={logo} alt="Open WebUI Display" class="mr-auto size-7 dark:invert" />
+    <img src={logo} alt="Open WebUI Portal" class="mr-auto size-7 dark:invert" />
     <button class="control" onclick={toggleTheme} aria-pressed={dark} aria-label="Dark mode" title="Toggle dark mode">
       {#if dark}
         <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/sun-light.svg)]"></span>

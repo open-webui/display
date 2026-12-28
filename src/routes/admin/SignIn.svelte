@@ -10,7 +10,7 @@
 <main class="admin flex min-h-dvh flex-col bg-white p-6 text-base-900 dark:bg-black dark:text-base-100">
   <img src={logo} alt="" class="fixed top-0 left-0 m-10 size-6 rounded-full dark:invert" />
   <form class="m-auto flex w-full -translate-y-[clamp(0px,calc(8dvh-2rem),2.25rem)] flex-col sm:max-w-xs" onsubmit={e => { e.preventDefault(); show = false; signIn(); }}>
-    <h1 class="text-base font-medium tracking-tight">Sign in</h1>
+    <h1 class="text-base font-medium tracking-tight">Sign in to Portal</h1>
     <label for="key" class="mt-5 mb-1 block text-xs text-base-800 dark:text-base-200">API key</label>
     <div class="flex h-7 items-center rounded-lg border border-base-100/50 bg-base-50/40 px-2 transition-colors focus-within:border-blue-400 dark:border-white/[.04] dark:bg-white/[.03] dark:focus-within:border-blue-500">
       <input id="key" type={show ? 'text' : 'password'} placeholder="Enter your API key" required autocomplete="current-password"

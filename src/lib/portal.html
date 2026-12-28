@@ -1,9 +1,9 @@
 <!doctype html>
 <style>
-  :root[data-display-idle], :root[data-display-idle] * { cursor: none !important }
+  :root[data-portal-idle], :root[data-portal-idle] * { cursor: none !important }
 </style>
 <script data-initial="__DATA__">
-  window.display = {
+  window.portal = {
     data: JSON.parse(decodeURIComponent(document.currentScript.dataset.initial)),
     get ondata() { return this.callback },
     set ondata(callback) {
@@ -15,18 +15,18 @@
   // Pointer events don't bubble out of the sandbox.
   addEventListener('message', event => {
     if (event.source !== parent) return;
-    if (event.data?.displayData !== undefined) {
-      window.display.data = event.data.displayData;
-      window.display.ondata?.(window.display.data);
+    if (event.data?.portalData !== undefined) {
+      window.portal.data = event.data.portalData;
+      window.portal.ondata?.(window.portal.data);
     }
-    if (typeof event.data?.displayIdle === 'boolean') {
-      document.documentElement.toggleAttribute('data-display-idle', event.data.displayIdle);
+    if (typeof event.data?.portalIdle === 'boolean') {
+      document.documentElement.toggleAttribute('data-portal-idle', event.data.portalIdle);
     }
   });
   for (const type of ['pointermove', 'pointerdown']) {
     addEventListener(type, ({ screenX, screenY }) => {
-      parent.postMessage({ displayPointer: { type, screenX, screenY } }, '*');
+      parent.postMessage({ portalPointer: { type, screenX, screenY } }, '*');
     }, true);
   }
-  addEventListener('DOMContentLoaded', () => parent.postMessage('display:ready', '*'));
+  addEventListener('DOMContentLoaded', () => parent.postMessage('portal:ready', '*'));
 </script>

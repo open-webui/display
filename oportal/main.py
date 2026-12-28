@@ -61,33 +61,33 @@ async def lifespan(_app: object) -> AsyncIterator[None]:
             overlay_timer.cancel()
 
 
-app = FastAPI(title="Display", redoc_url=None, lifespan=lifespan)
+app = FastAPI(title="Portal", redoc_url=None, lifespan=lifespan)
 frontend = Path(__file__).with_name("build")
 app.mount("/_app", StaticFiles(directory=frontend / "_app", check_dir=False))
-files = Path(os.getenv("DISPLAY_DATA", "data"))
+files = Path(os.getenv("PORTAL_DATA", "data"))
 files.mkdir(exist_ok=True, parents=True)
-persist = os.getenv("DISPLAY_PERSIST", "1").lower() not in {"0", "false", "off", "no"}
+persist = os.getenv("PORTAL_PERSIST", "1").lower() not in {"0", "false", "off", "no"}
 history_dir = files / "history"
 active_file = history_dir / "current"
 
-DISPLAY_HISTORY_LIMIT = int(os.getenv("DISPLAY_HISTORY_LIMIT", "50"))
-if DISPLAY_HISTORY_LIMIT < 1:
-    raise RuntimeError("DISPLAY_HISTORY_LIMIT must be positive")
+PORTAL_HISTORY_LIMIT = int(os.getenv("PORTAL_HISTORY_LIMIT", "50"))
+if PORTAL_HISTORY_LIMIT < 1:
+    raise RuntimeError("PORTAL_HISTORY_LIMIT must be positive")
 MAX_HTML_MB = int(os.getenv("MAX_HTML_MB", "2"))
 MAX_UPLOAD_MIB = int(os.getenv("MAX_UPLOAD_MIB", "500"))
 MAX_UPLOAD = MAX_UPLOAD_MIB * 1024 * 1024
 if MAX_HTML_MB < 1 or MAX_UPLOAD_MIB < 1:
     raise RuntimeError("MAX_HTML_MB and MAX_UPLOAD_MIB must be positive integers")
 
-proxy_hosts = {h.strip().lower() for h in os.getenv("DISPLAY_PROXY_ALLOWED_HOSTS", "*").split(",") if h.strip()}
+proxy_hosts = {h.strip().lower() for h in os.getenv("PORTAL_PROXY_ALLOWED_HOSTS", "*").split(",") if h.strip()}
 if proxy_hosts != {"*"} and not all(re.fullmatch(r"[a-z0-9.-]+", host) for host in proxy_hosts):
-    raise RuntimeError("DISPLAY_PROXY_ALLOWED_HOSTS must contain exact hostnames separated by commas")
-proxy_headers = json.loads(os.getenv("DISPLAY_PROXY_HEADERS", "{}"))
+    raise RuntimeError("PORTAL_PROXY_ALLOWED_HOSTS must contain exact hostnames separated by commas")
+proxy_headers = json.loads(os.getenv("PORTAL_PROXY_HEADERS", "{}"))
 if not isinstance(proxy_headers, dict) or not all(
     re.fullmatch(r"[a-z0-9.-]+", host) and isinstance(headers, dict) and all(isinstance(v, str) for v in headers.values())
     for host, headers in proxy_headers.items()
 ):
-    raise RuntimeError("DISPLAY_PROXY_HEADERS must map exact hostnames to request headers")
+    raise RuntimeError("PORTAL_PROXY_HEADERS must map exact hostnames to request headers")
 MAX_PROXY_BYTES = int(os.getenv("MAX_PROXY_MB", "2")) * 1_000_000
 if MAX_PROXY_BYTES < 1:
     raise RuntimeError("MAX_PROXY_MB must be positive")
@@ -98,11 +98,11 @@ if not all(re.fullmatch(r"[a-z0-9]+", ext) for ext in allowed):
     raise RuntimeError("ALLOWED_EXTENSIONS must be a comma-separated list of file extensions")
 filename = re.compile(r"[\w-][\w .-]{0,119}\.(?:" + "|".join(allowed) + ")", re.I)
 
-KEY = os.environ.get("DISPLAY_KEY", "").encode()
+KEY = os.environ.get("PORTAL_KEY", "").encode()
 if not KEY:
-    raise RuntimeError("Set DISPLAY_KEY before starting Display")
+    raise RuntimeError("Set PORTAL_KEY before starting Portal")
 
-api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="Server DISPLAY_KEY")
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="Server PORTAL_KEY")
 timer: asyncio.TimerHandle | None = None
 current: str | None = None
 current_revision: int | None = None
@@ -118,7 +118,7 @@ history_changed = asyncio.Event()
 stopping = False
 
 
-class DisplayServer(uvicorn.Server):
+class PortalServer(uvicorn.Server):
     async def shutdown(self, sockets=None) -> None:
         # Uvicorn waits for HTTP streams to finish before running lifespan shutdown.
         global stopping
@@ -246,7 +246,7 @@ HTML = Annotated[str, Field(pattern=r"\S", description="Non-blank HTML rendered 
 class ScreenContent(BaseModel, extra="forbid"):
     """Show HTML until replaced or expired, or clear the screen."""
 
-    content: HTML | None = Field(description="HTML to display, or null to clear the targeted layer.")
+    content: HTML | None = Field(description="HTML to show, or null to clear the targeted layer.")
     duration: float | None = Field(
         default=None, gt=0, strict=True, allow_inf_nan=False,
         description="Seconds until expiry. Omit to keep a screen until replaced. Overlays default to 10 seconds."
@@ -269,7 +269,7 @@ class ScreenContent(BaseModel, extra="forbid"):
         return self
 
 
-class DisplayRequest(ScreenContent):
+class PortalRequest(ScreenContent):
     """Replace the screen or send a temporary overlay to connected viewers."""
 
     overlay: bool = Field(
@@ -282,7 +282,7 @@ ScreenTitle = Annotated[str, Field(pattern=r"\S", max_length=120, description="N
 
 
 class SavedScreen(ScreenContent):
-    """HTML saved in history without changing the live display."""
+    """HTML saved in history without changing the live screen."""
     content: HTML
     title: ScreenTitle | None = Field(default=None, description="Saved name. Defaults to the HTML title or heading.")
 
@@ -306,7 +306,7 @@ def history_entry(revision: int, created_at: float, data: SavedScreen) -> Histor
     return HistoryEntry(id=revision, created_at=created_at, preview=content[:120], title=data.title or title or None)
 
 
-RevisionId = Annotated[int, PathParam(gt=0, description="Revision ID returned by list_display_history.")]
+RevisionId = Annotated[int, PathParam(gt=0, description="Revision ID returned by list_portal_history.")]
 history: dict[int, HistoryEntry] = {}
 session: dict[int, SavedScreen] = {}
 
@@ -325,7 +325,7 @@ def read_revision(revision: int) -> SavedScreen:
         raise HTTPException(500, "Could not read revision")
 
 
-class DisplayState(BaseModel):
+class PortalState(BaseModel):
     content: str | None = Field(description="HTML currently on screen, or null when idle.")
     data: dict[str, Any] | None = Field(description="Latest JSON object for this page, or null before its first update.")
     viewers: list[Viewer] = Field(description="Connected browser viewports. Empty when no viewers are connected.")
@@ -335,11 +335,11 @@ class Success(BaseModel):
     ok: bool = Field(description="True when the server accepted the request.")
 
 
-@app.get("/display", dependencies=[Depends(verify_api_key)], operation_id="get_display")
-async def get_display(response: Response) -> DisplayState:
+@app.get("/portal", dependencies=[Depends(verify_api_key)], operation_id="get_portal")
+async def get_portal(response: Response) -> PortalState:
     """Read HTML, latest data and connected viewers. Check viewport size, fullscreen and theme before designing a page."""
     response.headers["Cache-Control"] = "no-store"
-    return DisplayState(content=current, data=live_data, viewers=[v for v in viewers.values() if v is not None])
+    return PortalState(content=current, data=live_data, viewers=[v for v in viewers.values() if v is not None])
 
 
 proxy_hint = "The live data proxy is disabled."
@@ -353,41 +353,41 @@ if proxy_hosts:
 
 
 @app.post(
-    "/display/data", dependencies=[Depends(verify_api_key)], operation_id="set_display_data",
+    "/portal/data", dependencies=[Depends(verify_api_key)], operation_id="set_portal_data",
     max_body_size=MAX_HTML_MB * 1_000_000,
     description=(
         "Push agent-provided data to the current page. For a public feed, prefer fetch(url) in the HTML. "
         f"{proxy_hint} "
-        "First call set_display with HTML that defines display.ondata = data => render(data). "
-        "Each call replaces display.data and runs the callback without reloading or resetting the timer. "
+        "First call set_portal with HTML that defines portal.ondata = data => render(data). "
+        "Each call replaces portal.data and runs the callback without reloading or resetting the timer. "
         "New viewers receive the latest object. It resets to null on page replacement, clear or server restart."
     ),
 )
-async def set_display_data(data: Annotated[dict[str, Any], Body(
+async def set_portal_data(data: Annotated[dict[str, Any], Body(
     description="Complete JSON object for the current page.", examples=[{"temperature": 24}]
 )]) -> Success:
     global live_data, data_version
     if current is None:
-        raise HTTPException(409, "Set display content before sending data")
+        raise HTTPException(409, "Set screen content before sending data")
     live_data = data
     data_version += 1
     notify_viewers()
     return Success(ok=True)
 
 
-@app.get("/display/history", dependencies=[Depends(verify_api_key), Depends(no_store)], operation_id="list_display_history")
-async def list_display_history() -> list[HistoryEntry]:
+@app.get("/portal/history", dependencies=[Depends(verify_api_key), Depends(no_store)], operation_id="list_portal_history")
+async def list_portal_history() -> list[HistoryEntry]:
     """List recent screens newest first. Use a revision ID to read the full HTML."""
     return [history[key].model_copy(update={"live": key == current_revision}) for key in sorted(history, reverse=True)]
 
 
-@app.get("/display/history/events", response_class=EventSourceResponse, include_in_schema=False,
+@app.get("/portal/history/events", response_class=EventSourceResponse, include_in_schema=False,
          dependencies=[Depends(verify_api_key), Depends(no_store)])
 async def history_events() -> AsyncIterator[list[HistoryEntry]]:
     """Send the current list on connect and whenever history or the live selection changes."""
     while not stopping:
         event = history_changed
-        yield await list_display_history()
+        yield await list_portal_history()
         await event.wait()
 
 
@@ -413,39 +413,39 @@ def write_revision(revision: int, data: SavedScreen, created_at: float) -> None:
 
 def save_revision(data: SavedScreen, *, publish: bool) -> HistoryEntry:
     # Saving a draft must not evict the live screen or lose it on restart.
-    if not publish and DISPLAY_HISTORY_LIMIT == 1 and current_revision in history:
+    if not publish and PORTAL_HISTORY_LIMIT == 1 and current_revision in history:
         raise HTTPException(409, "History needs room for both the live screen and a saved version")
     revision = max(time.time_ns() // 1000, max(history, default=0) + 1)
     write_revision(revision, data, time.time())
-    while len(history) > DISPLAY_HISTORY_LIMIT:
+    while len(history) > PORTAL_HISTORY_LIMIT:
         remove_revision(min(key for key in history if publish or key != current_revision))
     return history[revision]
 
 
-@app.post("/display/history", dependencies=[Depends(verify_api_key)], operation_id="save_display_revision",
+@app.post("/portal/history", dependencies=[Depends(verify_api_key)], operation_id="save_portal_revision",
           status_code=201, max_body_size=MAX_HTML_MB * 1_000_000)
-async def save_display_revision(data: SavedScreen) -> HistoryEntry:
-    """Save a new version without changing the display. Call show_display_revision with its ID to put it live."""
+async def save_portal_revision(data: SavedScreen) -> HistoryEntry:
+    """Save a new version without changing the live screen. Call show_portal_revision with its ID to put it live."""
     return save_revision(data, publish=False)
 
 
-@app.patch("/display/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="rename_display_revision")
-async def rename_display_revision(id: RevisionId, data: RenameRequest) -> Success:
+@app.patch("/portal/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="rename_portal_revision")
+async def rename_portal_revision(id: RevisionId, data: RenameRequest) -> Success:
     """Rename a saved screen without changing the HTML, timer, live data or history order."""
     saved = read_revision(id).model_copy(update={"title": data.title.strip()})
     write_revision(id, saved, history[id].created_at.timestamp())
     return Success(ok=True)
 
 
-@app.get("/display/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="get_display_revision")
-async def get_display_revision(id: RevisionId, response: Response) -> ScreenContent:
-    """Read a previous screen and its original duration. Edit and submit it to set_display to create a new revision."""
+@app.get("/portal/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="get_portal_revision")
+async def get_portal_revision(id: RevisionId, response: Response) -> ScreenContent:
+    """Read a previous screen and its original duration. Edit and submit it to set_portal to create a new revision."""
     response.headers["Cache-Control"] = "no-store"
     return read_revision(id)
 
 
-@app.post("/display/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="show_display_revision")
-async def show_display_revision(id: RevisionId) -> Success:
+@app.post("/portal/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="show_portal_revision")
+async def show_portal_revision(id: RevisionId) -> Success:
     """Show a saved screen without duplicating it. Restart its original timer and reset live data."""
     activate(id, read_revision(id))
     return Success(ok=True)
@@ -460,8 +460,8 @@ def remove_revision(revision: int) -> None:
     notify_history()
 
 
-@app.delete("/display/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="delete_display_revision")
-async def delete_display_revision(id: RevisionId) -> Success:
+@app.delete("/portal/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="delete_portal_revision")
+async def delete_portal_revision(id: RevisionId) -> Success:
     """Permanently delete one revision. If it is live, it stays visible but will not return on restart."""
     if id not in history:
         raise HTTPException(404, "Revision not found")
@@ -471,8 +471,8 @@ async def delete_display_revision(id: RevisionId) -> Success:
     return Success(ok=True)
 
 
-@app.delete("/display/history", dependencies=[Depends(verify_api_key)], operation_id="clear_display_history")
-async def clear_display_history() -> Success:
+@app.delete("/portal/history", dependencies=[Depends(verify_api_key)], operation_id="clear_portal_history")
+async def clear_portal_history() -> Success:
     """Permanently delete all revisions. Keep the live screen and uploads. The next startup will be idle."""
     if persist:
         active_file.unlink(missing_ok=True)
@@ -486,8 +486,8 @@ async def clear_display_history() -> Success:
 
 
 @app.post(
-    "/display",
-    operation_id="set_display",
+    "/portal",
+    operation_id="set_portal",
     dependencies=[Depends(verify_api_key)],
     max_body_size=MAX_HTML_MB * 1_000_000,
     description=(
@@ -495,17 +495,17 @@ async def clear_display_history() -> Success:
         "Set overlay=true to send temporary HTML in a transparent, click-through layer to connected viewers only. "
         "It replaces any previous overlay, expires after duration (default 10 seconds), and is never saved or replayed. "
         "Use overlay=true with null content to dismiss it. The underlying page, timer and data are unchanged. "
-        "Send null as content to clear. Check get_display for viewer sizes. "
+        "Send null as content to clear. Check get_portal for viewer sizes. "
         f"Prefer direct URLs or fetch(url) in the page so it updates independently. {proxy_hint} "
-        "Only use set_display_data for agent-pushed updates. In the HTML, assign display.ondata = data => render(data) "
-        "to receive the latest object and future updates. Read display.data at any time, initially null. "
+        "Only use set_portal_data for agent-pushed updates. In the HTML, assign portal.ondata = data => render(data) "
+        "to receive the latest object and future updates. Read portal.data at any time, initially null. "
         f"Replacing HTML resets data. Raw text/html stays until replaced. Maximum request size: {MAX_HTML_MB} MB."
     ),
     openapi_extra={"requestBody": {"content": {
         "text/html": {"schema": {"type": "string"}, "example": "<h1>Hello</h1>"}
     }}},
 )
-async def set_display(data: Annotated[DisplayRequest, Body(openapi_examples={
+async def set_portal(data: Annotated[PortalRequest, Body(openapi_examples={
     "single": {"summary": "Show HTML", "value": {"content": "<h1>Hello</h1>"}},
     "timed": {"summary": "Show for 10 seconds", "value": {"content": "<h1>Ready</h1>", "duration": 10}},
     "overlay": {"summary": "Show a temporary reminder", "value": {
@@ -607,7 +607,7 @@ def describe(path: Path) -> FileInfo:
 
 @app.get("/files", dependencies=[Depends(verify_api_key)], operation_id="list_files")
 def list_files() -> list[FileInfo]:
-    """List stored media and the URLs available to the display."""
+    """List stored media and the URLs available to the live screen."""
     return [describe(p) for p in sorted(files.iterdir())
             if filename.fullmatch(p.name) and not p.is_symlink() and p.is_file()]
 
@@ -690,11 +690,11 @@ def replace_file(name: Filename, file: Annotated[UploadFile, Depends(uploaded_fi
 
 @app.delete("/files/{name}", dependencies=[Depends(verify_api_key)], operation_id="delete_file")
 def delete_file(name: Filename) -> Success:
-    """Delete a stored file. This does not clear the display."""
+    """Delete a stored file. This does not clear the live screen."""
     file_path(name).unlink()
     return Success(ok=True)
 
 
 # FastAPI strips null values from OpenAPI examples during schema generation.
-examples = app.openapi()["paths"]["/display"]["post"]["requestBody"]["content"]["application/json"]["examples"]
+examples = app.openapi()["paths"]["/portal"]["post"]["requestBody"]["content"]["application/json"]["examples"]
 examples["clear"] = {"summary": "Clear the screen", "value": {"content": None}}

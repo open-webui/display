@@ -6,6 +6,7 @@ node_modules/
 .svelte-kit/
 build/
 display.zip
+portal.zip
 /data/
 dist/
 /tests/
