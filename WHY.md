@@ -55,8 +55,6 @@ Who’s going to open the link?
 
 With Portal, nobody has to. You [paired that browser](GUIDE.md#viewer-pairing) once and named it `Kitchen`, so your [agent](README.md#connect-your-agent) can put the app there while you keep kneading.
 
-The most useful button on it might be **I just put the turkey in**. [Tap it](GUIDE.md#results-and-observations) twenty minutes late and the app works out when the oven will be free for the rolls. The bit about the baking dishes would be an odd checkbox in a cooking app. Here, the agent can just hardcode it.
-
 A coding agent could build the machinery for reaching the screen, too. Suppose it did, just for Thanksgiving. On Friday morning, which parts would you delete?
 
 The timers and the oven schedule can go. You’d probably keep the part that remembers which screen is in the kitchen, [restores the screen](GUIDE.md#saved-screens) when it reconnects and lets you [choose which agents can use it](GUIDE.md#api-keys).
