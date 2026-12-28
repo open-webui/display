@@ -331,19 +331,29 @@ def install(app, displays, changed, rename, revoke, unpair):
         rename(rename_device(devices[id], body.name))
         return {"ok": True}
 
+    @admin.delete("/pairings/{id}")
+    async def deny_pairing(id: str):
+        item = pending.pop(id, None)
+        if not item:
+            raise HTTPException(404, "Pairing request expired")
+        denied[item.credential_hash] = time.time() + 300
+        changed()
+        return {"ok": True}
+
     @admin.delete("/viewers/{id}")
     async def remove_viewer(id: str):
-        if item := pending.pop(id, None):
-            denied[item.credential_hash] = time.time() + 300
-        elif REQUIRED and id in devices:
-            for key in list(keys.values()):
-                if id in key.viewers:
-                    save_key(key.model_copy(update={"viewers": key.viewers - {id}}))
-            write("viewers.json", {k: v for k, v in devices.items() if k != id})
-            del devices[id]
-            unpair(id)
-        else:
+        if id in pending:  # Older clients deny pairing requests through this route.
+            return await deny_pairing(id)
+        if not REQUIRED or id not in devices:
             raise HTTPException(404, "Viewer unavailable")
+        for key in list(keys.values()):
+            if id in key.viewers:
+                save_key(key.model_copy(update={"viewers": key.viewers - {id}}))
+        # Keep the pairing available for retry if deleting its library fails.
+        unpair(id)
+        write("viewers.json", {k: v for k, v in devices.items() if k != id})
+        del devices[id]
+        displays.pop(id, None)
         changed()
         return {"ok": True}
 

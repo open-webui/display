@@ -62,6 +62,8 @@
         const page = await response.json();
         if (signal.aborted) return;
         content = String(page.content);
+        const access = response.headers.get('X-Proxy-Access');
+        if (access) content = content.replace(/(["'`])\/proxy\?/g, (_, quote) => quote + '/proxy?access=' + access + '&');
         duration = page.duration;
       }
 

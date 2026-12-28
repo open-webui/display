@@ -128,15 +128,21 @@ async def deliver(client: httpx2.AsyncClient, hook: Webhook, event: dict) -> boo
     return False
 
 
-async def worker(index: int, hook: Webhook, queue: asyncio.Queue):
+async def worker(index: int, hook: Webhook, queue: asyncio.Queue, deliveries: dict):
     async with httpx2.AsyncClient(trust_env=False, timeout=5) as client:
         while True:
             event = await queue.get()
             try:
                 client.cookies.clear()
-                if not await deliver(client, hook, event):
+                delivery = asyncio.create_task(deliver(client, hook, event))
+                deliveries[index] = (event["viewer"]["id"], delivery)
+                if not await delivery:
                     logging.warning("Webhook %d failed for %s", index, event["id"])
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling():
+                    raise
             finally:
+                deliveries.pop(index, None)
                 queue.task_done()
 
 
@@ -148,6 +154,7 @@ class Notifications:
         self.wake = asyncio.Event()
         self.workers: list[asyncio.Task] = []
         self.queues: list[asyncio.Queue] = []
+        self.deliveries: dict[int, tuple[str, asyncio.Task]] = {}
         self.closed = False
 
     def start(self):
@@ -155,7 +162,21 @@ class Notifications:
         for index, hook in enumerate(self.hooks):
             queue = asyncio.Queue(maxsize=64)
             self.queues.append(queue)
-            self.workers.append(asyncio.create_task(worker(index, hook, queue)))
+            self.workers.append(asyncio.create_task(worker(index, hook, queue, self.deliveries)))
+
+    def forget(self, viewer_id: str):
+        self.recent = deque((e for e in self.recent if e["viewer"]["id"] != viewer_id), maxlen=self.recent.maxlen)
+        for queue in self.queues:
+            for _ in range(queue.qsize()):
+                event = queue.get_nowait()
+                queue.task_done()
+                if event["viewer"]["id"] != viewer_id:
+                    queue.put_nowait(event)
+        for owner, delivery in self.deliveries.values():
+            if owner == viewer_id:
+                delivery.cancel()
+        self.wake.set()
+        self.wake = asyncio.Event()
 
     def close_streams(self):
         self.closed = True

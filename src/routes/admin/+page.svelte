@@ -117,6 +117,10 @@
 
   function selectViewer(id: string) {
     changePage('');
+    loadLibrary(id);
+  }
+
+  function loadLibrary(id: string) {
     if (id === viewer) return;
     stream?.close();
     viewer = id;
@@ -159,9 +163,18 @@
       screens = entries;
       loading = false;
       error = '';
+      if (access.required && !available) {
+        editing = undefined;
+        loadLibrary('');
+      }
     };
     source.onerror = event => {
       if (stream !== source) return;
+      if (event.code === 404 && viewer) {
+        loading = false;
+        editing = undefined;
+        return loadLibrary('');
+      }
       if (event.code === 401 || event.code === 403 || !screens || stream?.readyState === EventSource.CLOSED) {
         stream?.close();
         screens = null;

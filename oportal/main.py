@@ -215,7 +215,7 @@ viewers = media.viewers
 
 
 def destinations(grant: Grant) -> list[Display]:
-    # Keep unpaired libraries accessible to Admin by ID without shadowing a new viewer of the same name.
+    # Libraries predating pairing must not shadow an approved viewer's name.
     return [d for d in displays.values() if grant.allows(d.viewer)
             and (not access.REQUIRED or d.viewer in access.devices)]
 
@@ -256,6 +256,8 @@ async def capture(grant: Grant, data: MediaRequest, request=None):
     data.viewer = viewers[client].id
     result = await media.capture(data, client, grant.id, request)
     grant.check()
+    if access.REQUIRED and data.viewer not in access.devices:
+        raise HTTPException(404, "Viewer unavailable")
     return result
 
 
@@ -352,14 +354,29 @@ def revoke(owner, removed):
 
 
 def unpair(viewer_id):
+    # A previous run may have saved screens even if this run uses --no-persist.
+    folder = history_dir / viewer_id
+    if not re.fullmatch(r"[0-9a-f]{24}", viewer_id) or history_dir.is_symlink() or folder.is_symlink():
+        raise HTTPException(500, "Unsafe viewer history directory")
+    try:
+        if folder.exists():
+            shutil.rmtree(folder)
+    except OSError:
+        logging.exception("Could not delete viewer history")
+        raise HTTPException(500, "Could not delete viewer history") from None
+
+    display = displays.get(viewer_id)
+    if display and display.timer:
+        display.timer.cancel()
     for client, bound in list(bindings.items()):
         if bound == viewer_id:
             bindings.pop(client)
-            tabs[client].close()
             viewers[client] = None
-            displays[viewer_id].client = None
+            tabs[client].close()
             if job := media.pending.get(client):
                 job.fail(403, "Viewer unpaired")
+    notifications.forget(viewer_id)
+    media.forget(viewer_id)
     notify_viewers()
 
 
@@ -568,15 +585,19 @@ async def events(
                 notify_history()
 
 
+preview_token = secrets.token_urlsafe(24)
+
+
 @app.get("/proxy", include_in_schema=False)
 async def proxy(url: str, request: Request, api_key: str | None = Security(api_key_header)) -> Response:
     if access.REQUIRED:
         grant = access.authenticate(api_key or "")
         if not grant or grant.role != "admin":
             token = request.query_params.get("access", "").encode()
-            if not any(layer.proxy_token and secrets.compare_digest(layer.proxy_token, token)
+            if not secrets.compare_digest(preview_token.encode(), token) and not any(
+                       layer.proxy_token and secrets.compare_digest(layer.proxy_token, token)
                        for tab in tabs.values() for layer in tab.layers.values()):
-                raise HTTPException(401, "Authorized application required")
+                raise HTTPException(401, "Authorized application required", headers={"Access-Control-Allow-Origin": "*"})
     return await asyncio.to_thread(fetch_proxy, url)
 
 
@@ -768,10 +789,12 @@ async def history_events(
     """Keep Admin's viewer picker and selected library in sync."""
     previous = None
     encode = TypeAdapter(Any).dump_json
+    viewer_id = display.viewer
     while not stopping and grant.valid():
         event = history_changed
-        if display.viewer:
-            display = displays.get(display.viewer, display)
+        if viewer_id:
+            # Never replay a deleted library to an already-open Admin tab.
+            display = displays.get(viewer_id) or Display(None)
         entries = display.entries()
         snapshot = entries
         if admin:
@@ -824,7 +847,11 @@ async def rename_portal_revision(grant: Caller, id: RevisionId, data: RenameRequ
 async def get_portal_revision(grant: Caller, id: RevisionId, response: Response, viewer: Target | None = None) -> ScreenContent:
     """Read HTML and duration from the selected viewer's library or the broadcast library."""
     response.headers["Cache-Control"] = "no-store"
-    return resolve(grant, viewer).read(id)
+    display = resolve(grant, viewer)
+    # Scoped agents can write to viewer libraries, so only trust their live screen when it has no scoped owner.
+    if grant.role == "admin" and (not display.viewer or (display.selection.revision == id and not display.selection.owner)):
+        response.headers["X-Proxy-Access"] = preview_token
+    return display.read(id)
 
 
 @app.post("/portal/history/{id}", operation_id="show_portal_revision")

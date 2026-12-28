@@ -5,13 +5,16 @@ import hashlib
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import HTTPException, Request, Response
 from fastapi.sse import ServerSentEvent
 from pydantic import BaseModel, Field, model_validator
 
 from .viewer import Viewer, ViewerReport
+
+if TYPE_CHECKING:
+    from .access import Grant
 
 MediaType = Literal["image", "audio", "video"]
 FORMATS = {
@@ -69,6 +72,18 @@ class ViewerMedia:
         self.notify = notify
         self.viewers: dict[str, Viewer | None] = {}
         self.pending: dict[str, Capture] = {}
+        # One-shot MCP resources are retained until read, expired or deleted with their viewer.
+        self.videos: dict[str, tuple[bytes, str, "Grant", str]] = {}
+        self.video_slots = asyncio.Semaphore(4)
+
+    def discard_video(self, key: str):
+        if self.videos.pop(key, None):
+            self.video_slots.release()
+
+    def forget(self, viewer_id: str):
+        for key, (_, _, _, owner) in list(self.videos.items()):
+            if owner == viewer_id:
+                self.discard_video(key)
 
     def report(self, client: str, report: ViewerReport, identity: str | None = None, paired_id: str | None = None) -> Viewer:
         if client not in self.viewers:

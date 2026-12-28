@@ -34,7 +34,7 @@ def stdio(url: str, key: str) -> None:
 def http_app() -> Starlette:
     from .access import Grant, authenticate as lookup
     from .main import (MAX_HTML_MB, MAX_UPLOAD_MIB, FileInfo, app, extensions, file_path, event_filter,
-                       lifespan, capture, notifications, save_file)
+                       lifespan, capture, media, notifications, save_file)
 
     class ApiKeyVerifier(TokenVerifier):
         async def verify_token(self, token: str) -> AccessToken | None:
@@ -90,24 +90,14 @@ def http_app() -> Starlette:
             raise ToolError(str(exc)) from None
         return notifications.read(filters, last_event_id)
 
-    # Video has no inline MCP content type. Hold it only until the first read or expiry.
-    videos: dict[str, tuple[bytes, str, Grant, str]] = {}
-    video_slots = asyncio.Semaphore(4)
-
-    def discard_video(key: str):
-        video = videos.pop(key, None)
-        if video:
-            video_slots.release()
-        return video
-
     @mcp.resource("portal://media/{key}")
     async def read_video(key: str) -> ResourceResult:
         """Read a captured video once within 60 seconds."""
         grant = caller()
-        video = videos.get(key)
+        video = media.videos.get(key)
         if not video or grant != video[2] or not grant.allows(video[3]):
             raise ResourceError("Video unavailable or expired")
-        discard_video(key)
+        media.discard_video(key)
         return ResourceResult([ResourceContent(video[0], mime_type=video[1])])
 
     @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False})
@@ -119,22 +109,22 @@ def http_app() -> Starlette:
         Recordings default to 5s (max 30). Use audio=true for sound on video. Read video once within 60s."""
         data = MediaRequest(type=type, viewer=viewer, duration=duration, audio=audio)
         if type == "video":
-            if video_slots.locked():
+            if media.video_slots.locked():
                 raise ToolError("Read outstanding video resources before requesting more")
-            await video_slots.acquire()
+            await media.video_slots.acquire()
         try:
             grant = caller()
             body, mime = await capture(grant, data)
         except BaseException as exc:
             if type == "video":
-                video_slots.release()
+                media.video_slots.release()
             if isinstance(exc, HTTPException):
                 raise ToolError(exc.detail) from None
             raise
         if type == "video":
             key = secrets.token_urlsafe(24)
-            videos[key] = (body, mime, grant, data.viewer)
-            asyncio.get_running_loop().call_later(60, discard_video, key)
+            media.videos[key] = (body, mime, grant, data.viewer)
+            asyncio.get_running_loop().call_later(60, media.discard_video, key)
             link = ResourceLink(uri=f"portal://media/{key}", name="video." + mime.split("/")[1],
                                 mimeType=mime, size=len(body))
             return ToolResult(content=[link])

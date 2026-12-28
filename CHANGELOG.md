@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.3] - 2026-12-28
+
+### Changed
+
+- Deleting a paired viewer permanently removes its saved screens and data. Broadcast screens and shared uploads stay available.
+
+### Fixed
+
+- Admin previews and thumbnails can load feeds through `/proxy` when viewer approval is on.
+
 ## [0.4.2] - 2026-12-28
 
 ### Added

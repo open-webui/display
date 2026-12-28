@@ -111,7 +111,7 @@
   async function submit() {
     if (busy) return;
     const path = (keys ? 'keys' : 'viewers') + (target ? '/' + target.id : '');
-    const remove = action === 'Unpair' || action === 'Revoke';
+    const remove = action === 'Delete' || action === 'Revoke';
     const expiry = lifetime === 'custom' ? new Date(expiration) : lifetime === 'never' ? null : new Date(Date.now() + Number(lifetime) * 86400000);
     const result = await request(path, remove ? 'DELETE' : target ? 'PATCH' : 'POST', remove ? undefined : {
       name: name.trim(),
@@ -172,7 +172,7 @@
           </div>
           <span class="whitespace-nowrap text-xs font-medium tracking-widest text-base-900 tabular-nums dark:text-white">{item.code.slice(0,3)} {item.code.slice(3)}</span>
           <div class="col-span-2 flex items-center justify-end gap-1 @lg:col-span-1">
-            <button type="button" class="secondary" disabled={busy} onclick={() => request('viewers/' + item.id, 'DELETE')}>Deny</button>
+            <button type="button" class="secondary" disabled={busy} onclick={() => request('pairings/' + item.id, 'DELETE')}>Deny</button>
             <button class="primary" disabled={busy || !(drafts[item.id] ?? item.name).trim()}>Approve</button>
           </div>
           {#if item.previous}<p class="col-span-full ps-8 text-[11px] text-base-600 dark:text-base-400">Approving this browser restores its saved screens.</p>{/if}
@@ -268,8 +268,8 @@
       <button role="menuitem" class="option" onclick={() => open(keys ? 'Edit key' : 'Rename viewer', target)}>
         <span class="glyph mask-[url(iconoir/icons/edit-pencil.svg)]"></span>{keys ? 'Edit' : 'Rename'}
       </button>
-      <button role="menuitem" class="option" onclick={() => open(keys ? 'Revoke' : 'Unpair', target)}>
-        <span class="glyph mask-[url(iconoir/icons/trash.svg)]"></span>{keys ? 'Revoke' : 'Unpair'}
+      <button role="menuitem" class="option" onclick={() => open(keys ? 'Revoke' : 'Delete', target)}>
+        <span class="glyph mask-[url(iconoir/icons/trash.svg)]"></span>{keys ? 'Revoke' : 'Delete'}
       </button>
     {/if}
   {/if}
@@ -293,8 +293,8 @@
           {:else}<span class="glyph mask-[url(iconoir/icons/copy.svg)]"></span>{/if}
         </button>
       </div>
-    {:else if action === 'Unpair' || action === 'Revoke'}
-      <p class="break-words">{action} <strong class="font-medium">{name}</strong>? {keys ? 'Agents using this key will lose access immediately.' : 'This browser will disconnect. Its saved screens will stay in Admin.'}</p>
+    {:else if action === 'Delete' || action === 'Revoke'}
+      <p class="break-words">{action} <strong class="font-medium">{name}</strong>? {keys ? 'Agents using this key will lose access immediately.' : 'This will disconnect the browser and permanently delete all screens and data saved for this viewer.'}</p>
     {:else if action}
       <input class="block h-7 w-full bg-transparent text-sm font-medium outline-hidden placeholder:text-base-400 dark:placeholder:text-base-600"
         aria-label={keys ? 'Name' : 'Viewer name'} placeholder={keys ? 'Key name' : 'Viewer name'}

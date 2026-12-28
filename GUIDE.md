@@ -10,7 +10,7 @@ Open Portal on the device. In [Admin → Viewers](http://localhost:8000/admin), 
 
 - Before approval the browser can only see the pairing screen. A paired browser reconnects using an HTTP-only cookie. Tabs in the same browser profile share the viewer. Clearing site data requires approval again.
 - In **Viewer settings**, edit **Viewer name** and choose **Save**. A paired browser can rename only itself. In **Admin → Viewers**, choose **⋯ → Rename**, enter the new name and select **Save**. Press Escape to cancel.
-- The name updates across connected tabs and Admin. Saved screens and API key assignments stay with the viewer ID. **Unpair** disconnects the browser and removes it from all keys. Its saved library stays in Admin.
+- The name updates across connected tabs and Admin. Saved screens and API key assignments stay with the viewer ID. **Delete** disconnects the browser, removes it from all API keys and permanently deletes its screens, drafts and data. Broadcast screens, shared uploads and other viewers are unaffected.
 - Upgrading from 0.3 requires one approval per browser. Keep its site data and the server’s history directory to restore the old library when prompted.
 - On a trusted network, open `http://<server-ip>:8000` to pair and display content. HTTP sends viewer cookies and content in cleartext. Use [HTTPS](#https-on-another-device) on shared networks. Outside localhost, HTTPS enables the browser’s [screen wake lock](#keep-the-screen-awake), camera and microphone APIs. Switching from HTTP to HTTPS requires pairing again.
 - Behind a TLS proxy, preserve `Host`, set `X-Forwarded-Proto: https` and set `PORTAL_FORWARDED_ALLOW_IPS` to the trusted proxy IP addresses. Use a dedicated hostname for Portal.
@@ -421,7 +421,8 @@ Send the admin key in `X-API-Key`. These operations stay out of the agent tool l
 | List pending and paired viewers | `GET /admin/viewers` |
 | Approve a pending request | `POST /admin/viewers` with `{"id":"<request-id>","name":"Kitchen"}` |
 | Rename a viewer | `PATCH /admin/viewers/{id}` with `{"name":"Dining"}` |
-| Deny or unpair | `DELETE /admin/viewers/{id}` |
+| Deny a pairing request | `DELETE /admin/pairings/{id}` |
+| Delete a viewer and its screens and data | `DELETE /admin/viewers/{id}` |
 | List key metadata | `GET /admin/keys` |
 | Issue a key | `POST /admin/keys` with `{"name":"Cooking agent","viewers":["<viewer-id>"],"expires_at":null}`. Copy `key` from the response. |
 | Edit a key | `PATCH /admin/keys/{id}` with any of `name`, `viewers` or `expires_at` (a future timestamp with timezone or null). |
