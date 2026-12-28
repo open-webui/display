@@ -1,10 +1,12 @@
-# Portal
+## Portal
 
 **Turn any browser into a physical interface for your AI agents.**
 
 Most rooms already have a phone, tablet, laptop, or TV that can run Portal. No dedicated hardware or native app required. Just tell your agent what you want and where you want it.
 
 Finally, a job for that old tablet in your drawer. We have JARVIS at home.
+
+Open Portal on any screen, then just ask.
 
 > Show my morning briefing in the kitchen.<br>
 > Put live departures by the front door.<br>
@@ -14,9 +16,13 @@ That artifact you made in chat? It’s 65 inches now.
 
 [Browse examples](examples/README.md) · [Getting started](GUIDE.md)
 
-## Try Portal
+### Try Portal
 
-### Paste this into your agent
+Run this demo only on an isolated network. For everyday use, [set your own keys](GUIDE.md#server-keys).
+
+#### Let your agent set it up
+
+Paste this into an agent that can run terminal commands.
 
 ```text
 Set up Portal for me using https://raw.githubusercontent.com/open-webui/portal/main/SETUP.md
@@ -24,9 +30,7 @@ Set up Portal for me using https://raw.githubusercontent.com/open-webui/portal/m
 
 Open the link your agent sends you and reply with the six-digit code. Your screen turns into a live world clock with your local time front and center.
 
-### Set it up yourself
-
-Use these demo keys only on an isolated network. For everyday use, [set your own keys](GUIDE.md#server-keys).
+#### Set it up yourself
 
 ```sh
 uvx oportal@latest --host 0.0.0.0 --admin-api-key open-sesame --api-key agent-007
@@ -36,11 +40,9 @@ uvx oportal@latest --host 0.0.0.0 --admin-api-key open-sesame --api-key agent-00
 2. On the computer, open [Admin](http://localhost:8000/admin) in a new tab and sign in with `open-sesame`.
 3. Under **Viewers**, find the matching code, name the browser `Kitchen` and click **Approve**.
 
-### Ask your agent
+##### Show a world clock
 
-If your agent can make HTTP requests, all it needs is your Portal URL and an agent API key. **No MCP setup required.**
-
-Try this prompt with the demo key. If your agent runs on another machine, replace `localhost` with the Portal host.
+Paste this prompt into any agent that can make HTTP requests. If it runs on another machine, replace `localhost` with the Portal host. **No MCP setup required.**
 
 > Turn the Kitchen screen into a world clock. Make the local time and date big enough to read across the room. Below, show the time in New York, London, and Tokyo with a sun or moon for each city. Use Portal at http://localhost:8000. The API spec is at `/openapi.json`. Send `agent-007` in the `X-API-Key` header.
 
@@ -48,7 +50,7 @@ For everyday use, [create a key](GUIDE.md#api-keys) limited to Kitchen and store
 
 **Prefer [MCP](GUIDE.md#mcp)?** It’s on by default. In Open WebUI or another compatible client, add `http://localhost:8000/mcp` as a Streamable HTTP server with your agent key as the bearer token.
 
-### Try it with curl
+##### Or send a message with curl
 
 ```sh
 curl http://localhost:8000/portal -H "X-API-Key: agent-007" \
@@ -61,7 +63,7 @@ Choose **Viewer settings → Enter fullscreen** or [install Portal on Android](G
 
 **Want the screen to stay awake?** You can [change the device’s sleep settings](GUIDE.md#keep-the-screen-awake) even on the HTTP demo. On `localhost` or [HTTPS](GUIDE.md#https-on-another-device), Portal automatically asks the browser to keep the screen awake while the tab is visible.
 
-## Camera and microphone
+### Camera and microphone
 
 Both are off by default and require HTTPS or `localhost`. For HTTPS on another device, try [Tailscale Serve or a named Cloudflare Tunnel](GUIDE.md#https-on-another-device).
 
