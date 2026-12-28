@@ -1,34 +1,44 @@
 # Why Portal?
 
-Count the screens in your home. There’s probably a TV, a laptop and a phone or two. Maybe there’s a second monitor on your desk and an old tablet in a drawer. Most of them can open a web browser.
+Your agent can work for an hour without you, but everything it has to tell you ends up in a chat window you have to go and check. It can write any interface you’d want, and it has nowhere to put one.
 
-Any screen with a compatible browser can be a Portal. Open Portal on it, tell your AI agent what you want to see there, and the agent writes the app.
+Portal gives it somewhere. Open Portal in a browser, name that screen once, and any agent you allow can use it.
 
 > Keep the failing tests on my other monitor. As you fix them, cross them off.
 
-If you allow it, the app can use the camera and microphone too. Tomorrow you can ask for something nobody has ever made an app for.
+You can get on with something else and glance over when you want to know how it’s going. If the agent needs a decision from you, it can [put the question on the screen](examples/approval-terminal/) and wait for your answer.
+
+One chat window is easy enough to check. It gets harder with every agent you add, and with every hour they can work without you.
 
 **As AI makes software nearly free to generate, the scarce and valuable thing becomes a place to put it.**
 
-Most devices do what somebody decided years before you bought them. A Portal does whatever you need that day.
+## Can’t the agent just serve a webpage?
+
+Yes. If you’re sitting in front of one screen and happy to open a link, that’s probably all you need.
+
+Now imagine it’s Thanksgiving and you’re elbow-deep in bread dough. You tell your voice assistant:
+
+> Dinner is at six. Work backward from these five recipes and put a timer for each dish on Kitchen. We only have one oven, and the two baking dishes don’t fit side by side.
+
+Who’s going to open the link?
+
+With Portal, nobody has to. You [paired that browser](GUIDE.md#viewer-pairing) once and named it `Kitchen`, so your [agent](README.md#connect-your-agent) can put the app there while you keep kneading.
+
+## Couldn’t the agent build Portal too?
+
+It could build the part that reaches your kitchen screen. Suppose it did, just for Thanksgiving. On Friday morning, which parts would you delete?
+
+The timers and the oven schedule can go. You’d probably keep the part that remembers which screen is in the kitchen, [restores the screen](GUIDE.md#saved-screens) when it reconnects and lets you [choose which agents can use it](GUIDE.md#api-keys).
+
+Now suppose you start using a second agent, from a different company, and it needs the kitchen screen too. The first agent built all of that for itself. The second would have to build it again, and you’d have two places to decide who can use your kitchen.
+
+It makes more sense to keep the screens, their names and their permissions in one place that doesn’t belong to either agent. That’s the part Portal provides. You could replace every app and every agent over the next few years and still call the same screen `Kitchen`.
 
 ## The screens you already have
 
-They’ve already been built, shipped and paid for. For many people, the marginal hardware cost is **$0**.
+Any screen with a compatible browser can be a Portal, including your TV, a second monitor or the old tablet in a drawer. They’ve already been built, shipped and paid for. For many people, the marginal hardware cost is **$0**.
 
-Your attention costs a lot more. An app you have to remember to open is competing with everything else on your phone. An app on a screen you already look at only needs a glance.
-
-The TV faces the couch, and the second monitor sits next to your work. An old phone can go anywhere, because you no longer need it in your pocket. It can even do the looking for you.
-
-Try a shelf facing your washing machine. The machine is fifteen years old and has no Wi-Fi, but it does have a little red light that goes out when the cycle finishes. Ask your agent to let you know when the laundry’s done.
-
-The agent doesn’t have to sit there watching video. It can write a small program that [checks the light every two seconds](GUIDE.md#process-camera-frames-locally) in the phone’s browser and [wakes it](GUIDE.md#wake-an-agent-on-state-changes) once, when the light goes out. You’ll need to turn on camera access and [Trusted mode](GUIDE.md#trusted-mode) and keep the page visible. The video never has to leave the phone.
-
-A better model could write a better program tomorrow, and the same old phone could run it. A browser update can even give that phone [abilities](GUIDE.md#discover-capabilities) it didn’t have when you bought it.
-
-## If you need another one
-
-It doesn’t have to cost much.
+If you do need another one, it doesn’t have to cost much.
 
 | Hardware | Price (USD) |
 | --- | ---: |
@@ -43,25 +53,7 @@ The Pico has 264 KB of memory and no screen. It’s great for reading a soil sen
 
 For $3 more, the larger tablet has a bigger screen, cameras and speakers, all in a finished case. Its battery is probably tired, which matters much less on a kitchen wall next to an outlet. And it can run whatever page your agent writes.
 
-## Can’t the agent just serve a webpage?
-
-Yes. If you’re sitting in front of one screen and happy to open a link, that’s probably all you need.
-
-Now imagine it’s Thanksgiving and you’re elbow-deep in bread dough. You tell your voice assistant:
-
-> Dinner is at six. Work backward from these five recipes and put a timer for each dish on Kitchen. We only have one oven, and the two baking dishes don’t fit side by side.
-
-Who’s going to open the link?
-
-With Portal, nobody has to. You [paired that browser](GUIDE.md#viewer-pairing) once and named it `Kitchen`, so your [agent](README.md#connect-your-agent) can put the app there while you keep kneading.
-
-A coding agent could build the machinery for reaching the screen, too. Suppose it did, just for Thanksgiving. On Friday morning, which parts would you delete?
-
-The timers and the oven schedule can go. You’d probably keep the part that remembers which screen is in the kitchen, [restores the screen](GUIDE.md#saved-screens) when it reconnects and lets you [choose which agents can use it](GUIDE.md#api-keys).
-
-That’s the part Portal provides. By Saturday the same screen could be coaching your workout, and by Monday it could be the family calendar. You could replace every app and every agent over the next few years and still call the same screen `Kitchen`.
-
-It doesn’t even have to be your kitchen. Any screen that can [reach your Portal server](GUIDE.md#https-on-another-device) will do, including one in another city.
+Your screens don’t all have to be in one place, either. Any screen that can [reach your Portal server](GUIDE.md#https-on-another-device) will do, including one in another city.
 
 ## Software as a gift
 
