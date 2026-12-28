@@ -3,6 +3,7 @@
   import { defaultSettings, device, storageKey, type Input, type Settings } from './media';
 
   import CapabilityProbe from './CapabilityProbe.svelte';
+  import FullscreenButton from './FullscreenButton.svelte';
   import { controllable, permissionOptions, type Capabilities, type Discovery } from './capabilities';
   import type { Layer } from './application';
 
@@ -254,6 +255,7 @@
       <p class="text-[0.6875rem] text-base-600 dark:text-base-400">Assigned agents can capture while this tab is visible.</p>
     {/if}
 
+    <FullscreenButton labeled />
     <details bind:this={advanced} hidden={!origin && !overlays.length}>
       {@render heading('Advanced')}
       <div class="mt-1 flex flex-col gap-1.5 ps-3">

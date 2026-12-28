@@ -7,6 +7,8 @@
 !vite.config.ts
 !src/
 !src/**
+!static/
+!static/**
 !oportal/
 !oportal/*.py
 !pyproject.toml

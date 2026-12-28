@@ -51,10 +51,10 @@ def run(mcp_enabled: bool, **options) -> None:
 
 
 @main.command()
-@click.option("--transport", type=click.Choice(["stdio", "streamable-http"]), default="streamable-http", show_default=True)
+@click.option("--transport", type=click.Choice(["stdio", "streamable-http"]), default="stdio", show_default=True)
 @server_options
 def mcp(transport: str, **options) -> None:
-    """Serve Portal with MCP or connect to a running server over stdio."""
+    """Connect to a running Portal server over stdio by default."""
     start(transport=transport, **options)
 
 

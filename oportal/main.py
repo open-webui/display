@@ -25,7 +25,7 @@ import urllib3
 import uvicorn
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request, Response, Security, UploadFile
 from fastapi import Path as PathParam
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
@@ -79,6 +79,7 @@ app = FastAPI(title="Portal", redoc_url=None, lifespan=lifespan)
 app.add_middleware(trusted.OriginIsolation)
 frontend = Path(__file__).with_name("build")
 app.mount("/_app", StaticFiles(directory=frontend / "_app", check_dir=False))
+app.mount("/pwa", StaticFiles(directory=frontend / "pwa", check_dir=False))
 files = Path(os.getenv("PORTAL_DATA", "data"))
 files.mkdir(exist_ok=True, parents=True)
 persist = os.getenv("PORTAL_PERSIST", "1").lower() not in {"0", "false", "off", "no"}
@@ -175,11 +176,30 @@ class PortalServer(uvicorn.Server):
 
 @app.get("/", include_in_schema=False)
 @app.get("/admin", include_in_schema=False)
+@app.get("/viewer/", include_in_schema=False)
 async def index(request: Request) -> FileResponse:
-    page = "admin.html" if request.url.path.endswith("/admin") else "index.html"
+    page = {"/admin": "admin.html", "/viewer/": "viewer/index.html"}.get(request.url.path, "index.html")
     return FileResponse(frontend / page, headers={
         "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"
     })
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+async def manifest() -> JSONResponse:
+    return JSONResponse({
+        "name": "Open WebUI Portal",
+        "short_name": "Portal",
+        "id": "/viewer/",
+        "start_url": "/viewer/",
+        "scope": "/viewer/",
+        "display": "fullscreen",
+        "theme_color": "#121212",
+        "background_color": "#121212",
+        "icons": [
+            {"src": f"/pwa/icon-{size}.png", "sizes": f"{size}x{size}", "type": "image/png"}
+            for size in (192, 512)
+        ],
+    }, media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
 
 
 def notify_viewers() -> int:

@@ -361,7 +361,11 @@
 </script>
 
 <svelte:window onpointermove={showCursor} onpointerdown={showCursor} onmessage={onMessage} />
-<svelte:head><title>Portal</title></svelte:head>
+<svelte:head>
+  <title>Portal</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/pwa/icon-192.png" />
+</svelte:head>
 
 {#if !approved}
   {#if identity}<Pairing {identity} name={preferences.name} {ready} />{/if}
@@ -385,10 +389,10 @@
   <Recording session={active} />
 {/if}
 {#if screen && info}
-  <button class={["control live-settings fixed top-4 right-4 z-20 bg-white/90 shadow-sm dark:bg-neutral-900/90", (preferences.trusted || active) && "sensing"]}
+  <button class={["control live-settings fixed top-4 right-4 z-20 bg-white/90 shadow-sm dark:bg-neutral-900/90 pointer-coarse:size-7 pointer-coarse:before:absolute pointer-coarse:before:-inset-1.5", (preferences.trusted || active) && "sensing"]}
     onclick={openSettings} aria-label="Viewer settings" title={preferences.trusted ? 'Trusted mode active · Viewer settings' : 'Viewer settings'}>
     <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/settings.svg)]"></span>
-    {#if preferences.trusted}<span class="trust-indicator"><span class="sr-only">Trusted mode active</span></span>{/if}
+    {#if preferences.trusted}<span class="trust-indicator pointer-coarse:top-0 pointer-coarse:end-0"><span class="sr-only">Trusted mode active</span></span>{/if}
   </button>
 {/if}
 

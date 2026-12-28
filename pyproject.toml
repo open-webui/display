@@ -1,6 +1,6 @@
 [project]
 name = "oportal"
-version = "0.4.1"
+version = "0.4.2"
 description = "Turn any browser into a physical interface for your AI agents."
 readme = "README.md"
 authors = [{ name = "Open WebUI, Inc." }]
@@ -40,4 +40,4 @@ build-backend = "hatchling.build"
 artifacts = ["/oportal/build"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/oportal", "/CHANGELOG.md", "/GUIDE.md", "/src", "/package*.json", "/svelte.config.js", "/tsconfig.json", "/vite.config.ts", "/main.py"]
+include = ["/oportal", "/CHANGELOG.md", "/GUIDE.md", "/src", "/static", "/package*.json", "/svelte.config.js", "/tsconfig.json", "/vite.config.ts", "/main.py"]

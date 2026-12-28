@@ -4,6 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY svelte.config.js tsconfig.json vite.config.ts ./
 COPY src/ src/
+COPY static/ static/
 RUN npm run check && npm run build
 
 FROM python:3.12-alpine AS default

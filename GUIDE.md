@@ -16,6 +16,14 @@ Open Portal on the device. In [Admin → Viewers](http://localhost:8000/admin), 
 - Behind a TLS proxy, preserve `Host`, set `X-Forwarded-Proto: https` and set `PORTAL_FORWARDED_ALLOW_IPS` to the trusted proxy IP addresses. Use a dedicated hostname for Portal.
 - For an isolated kiosk network, `PORTAL_REQUIRE_APPROVAL=false` enables open viewing and stores viewer names locally. Anyone who can reach the server can then receive broadcasts and linked media. Scoped keys alone cannot protect open viewers.
 
+## Fullscreen and installation
+
+Tap the gear at the top right of a running screen and choose **Enter fullscreen** or **Exit fullscreen**. Tap the screen to reveal the gear if it’s hidden. The change takes effect immediately. On the standby clock, use the expand icon.
+
+On Android, open the viewer over HTTPS in Chrome. Choose **⋮ → Install and create shortcut → Install** and launch **Portal** from the home screen. The app requests fullscreen at launch. Browsers that manage fullscreen themselves may hide the toggle or open a standalone window instead.
+
+FastAPI serves `/manifest.webmanifest`. The app opens at `/viewer/` on the same origin and uses the usual pairing flow. Admin stays outside the app’s scope. Keep the server reachable while using Portal.
+
 ## Screens and overlays
 
 Send `{"content":"<h1>Hello, room.</h1>"}` to `POST /portal` or MCP `set_portal`. Add `"duration":10` to clear after ten seconds, or send `{"content":null}` to clear immediately. Manage saved screens in [Admin](http://localhost:8000/admin) with your [API key](#api-keys).
@@ -319,13 +327,13 @@ In Open WebUI, choose **Streamable HTTP** and use `http://localhost:8000/mcp` wi
 
 ### Stdio
 
-For a stdio client, run the proxy against an existing Portal server. Set `PORTAL_URL` to the server’s base URL without `/mcp` and set `PORTAL_API_KEY` in the client environment.
+`oportal mcp` starts a stdio proxy to a running Portal server. In your MCP client, set `PORTAL_URL` to the server’s base URL without `/mcp` and `PORTAL_API_KEY` to the agent’s key. If you use uvx, configure the client to launch this command.
 
 ```sh
-uvx oportal@latest mcp --transport stdio
+uvx oportal@latest mcp
 ```
 
-**Upgrading to 0.4.1** — Add `--transport stdio` to any client that launches `oportal mcp`. The bare command now starts the HTTP server. Existing `--transport streamable-http` commands and `oportal[mcp]` installs still work.
+Version 0.4.1 defaults to HTTP for `oportal mcp`. Use `oportal mcp --transport stdio` for clients that also run that version. To start the HTTP server explicitly, use `oportal` or `oportal mcp --transport streamable-http`.
 
 ## Docker on Linux
 

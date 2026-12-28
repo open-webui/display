@@ -28,7 +28,9 @@ uvx oportal@latest --host 0.0.0.0 --admin-api-key open-sesame --api-key agent-00
 2. On the computer, open [Admin](http://localhost:8000/admin) in a new tab and sign in with `open-sesame`.
 3. Under **Viewers**, find the matching code, name the browser `Kitchen` and click **Approve**.
 
-**MCP is on by default.** In Open WebUI, choose **Streamable HTTP**, enter `http://localhost:8000/mcp` and use `agent-007` as the bearer token. If Open WebUI runs elsewhere, replace `localhost` with the Portal host. Use `--no-mcp` to disable MCP.
+**MCP is on by default.** In Open WebUI, choose **Streamable HTTP**, enter `http://localhost:8000/mcp` and use `agent-007` as the bearer token. If Open WebUI runs elsewhere, replace `localhost` with the Portal host.
+
+For [stdio clients](GUIDE.md#stdio), use `oportal mcp`. To disable MCP on the server, use `oportal --no-mcp`.
 
 Or send a message to Kitchen over REST.
 
@@ -38,6 +40,8 @@ curl http://localhost:8000/portal -H "X-API-Key: agent-007" \
 ```
 
 The Portal tab should now show **Hello, Kitchen!** Omit `viewer` to reach every screen the key can access.
+
+Choose **Viewer settings → Enter fullscreen** or [install Portal on Android](GUIDE.md#fullscreen-and-installation) to launch fullscreen.
 
 ## Camera and microphone
 

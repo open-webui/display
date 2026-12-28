@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import logo from './open-webui.png';
+  import FullscreenButton from './FullscreenButton.svelte';
 
   let { status, dark, trusted, toggleTheme, openSettings }: {
     status: string;
@@ -22,11 +23,6 @@
     tick();
     return () => clearTimeout(timer);
   });
-
-  function fullscreen() {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen();
-  }
 </script>
 
 <div class="grid h-dvh grid-rows-[4rem_1fr_4rem]">
@@ -43,10 +39,7 @@
         <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/half-moon.svg)]"></span>
       {/if}
     </button>
-    <button class="control" onclick={fullscreen} aria-label="Toggle fullscreen" title="Toggle fullscreen">
-      <span aria-hidden="true" class="glyph enter-fullscreen size-4 mask-[url(iconoir/icons/expand.svg)]"></span>
-      <span aria-hidden="true" class="glyph exit-fullscreen size-4 mask-[url(iconoir/icons/collapse.svg)]"></span>
-    </button>
+    <FullscreenButton />
   </header>
   <main class="m-auto text-center tracking-tight">
     <time class="block pr-[.025em] text-[min(23vw,24vh,max(110px,13vw))] leading-none font-[550]">{now?.toTimeString().slice(0, 5) ?? ''}</time>

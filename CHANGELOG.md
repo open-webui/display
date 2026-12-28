@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.2] - 2026-12-28
+
+### Added
+
+- Enter or exit fullscreen from Viewer settings while content is on screen. Install the viewer as a web app to launch fullscreen on supported devices.
+
+### Fixed
+
+- Restored stdio as the default for `oportal mcp` so existing clients can connect without extra flags. `oportal` and `oportal run` still serve Streamable HTTP at `/mcp`.
+
 ## [0.4.1] - 2026-12-28
 
 ### Changed

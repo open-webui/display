@@ -11,7 +11,6 @@
     @apply grid size-6 cursor-pointer place-items-center rounded-lg p-0 text-neutral-500 transition-colors pointer-coarse:size-10 dark:text-neutral-400;
     @apply hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100;
   }
-  :fullscreen .enter-fullscreen, :root:not(:fullscreen) .exit-fullscreen { display: none }
 }
 
 :root[data-portal-idle], :root[data-portal-idle] * {
