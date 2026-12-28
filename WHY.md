@@ -97,13 +97,7 @@ Each paired phone displays one big button. When someone taps it, the phone [repo
 
 The phones and the TV happen to be in the same room. As long as they can [reach the same Portal server](GUIDE.md#https-on-another-device), they don’t even have to be in the same country.
 
-## Long distance
-
-Your kids are drawing a picture on a tablet. A few thousand miles away, their grandmother has an old tablet on a shelf in her living room.
-
-As they draw, the picture takes shape on her screen. She taps the heart underneath it. The kids are still coloring in the roof when they see a little heart appear in the corner. Grandma’s seen it.
-
-Over time, her screen might start to look like a refrigerator door covered in drawings and handwritten notes.
+Your kids could draw a house on their tablet while their grandmother watches it take shape on hers, a few thousand miles away. She taps a heart. It appears beside their drawing while they’re still coloring in the roof.
 
 ## Software as a gift
 
