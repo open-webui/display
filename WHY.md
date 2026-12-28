@@ -4,9 +4,9 @@
 
 A development board with a 7″ touchscreen costs about **$37**. On Swappa, used 10″ Fire tablets have sold for about **$40**.
 
-For the extra $3 you get a larger screen, cameras, a microphone, speakers, a battery and a computer that runs a web browser. Someone’s even put it all in a case for you.
+For the extra $3 you get a bigger screen, cameras, speakers, a battery and a computer that runs a web browser, all in a finished case.
 
-Open Portal in that [browser](GUIDE.md#discover-capabilities), [pair it](GUIDE.md#viewer-pairing) and call it `Kitchen`. An AI agent you authorize can now write a little web app, put it on `Kitchen` and [get a response](GUIDE.md#results-and-observations) when you tap a button.
+Open Portal in that [browser](GUIDE.md#discover-capabilities), [pair it](GUIDE.md#viewer-pairing) and call it `Kitchen`. An AI agent you authorize can write a little web app, put it on `Kitchen` and [hear back when you tap a button](GUIDE.md#results-and-observations).
 
 | Hardware | Price (USD) |
 | --- | ---: |
@@ -17,9 +17,9 @@ Open Portal in that [browser](GUIDE.md#discover-capabilities), [pair it](GUIDE.m
 
 Board prices are retail listings. Tablet prices are rounded averages from a small sample of [Swappa sales reported in October 2026](https://swappa.com/blog/used-amazon-fire-tablet-buyers-guide/).
 
-A $6 microcontroller still makes sense for low-power jobs. If you’re measuring soil moisture in six pots, you want six sensors. You probably only want one screen telling you which plant needs water.
+A battery that barely lasts through a movie makes a tablet a lot less appealing to a secondhand buyer. It matters much less on a kitchen wall next to an outlet.
 
-For that screen, the 8″ tablet came in $5 below the touchscreen board. The first owner already paid for the parts and assembly. You get to buy the whole thing at the going rate for a four-year-old tablet.
+The $6 microcontroller still has its place. If you’re measuring soil moisture in six pots, you want six low-power sensors. You probably only want one screen telling you which plant needs water.
 
 ## Your old phone just got a new job
 
@@ -31,31 +31,31 @@ Leave it on the counter and anyone can check the timers, even if the person who 
 
 For many people, the marginal hardware cost is **$0**. The next time someone in the house upgrades their phone, the garage might get a screen too. Between the secondhand market and the devices people keep, Portal can reach a lot of rooms without shipping any hardware.
 
-## How the tablet gets better with age
+## What runs on the tablet?
 
 A tablet manufactured five years ago can benefit from an AI model released this morning. The model can run on a server. The tablet only has to run the page it writes.
 
-As coding models improve, they can write more useful apps for the same screen. On devices that still get browser updates, new APIs can give those apps access to hardware that’s been there all along.
+Browser updates can also give that page access to hardware that’s been in the tablet for years. So the tablet can lose resale value every year and keep getting more useful on your wall.
 
-The tablet can lose resale value every year and keep getting more useful on your wall.
+## A washing machine with no API
 
-## How often does an agent need to look at a room?
+Your fifteen-year-old washing machine has no Wi-Fi. It does have a little red light that goes out when the cycle finishes.
 
-Suppose you want to know when the lights go out. The [example in the guide](GUIDE.md#process-camera-frames-locally) does this in about twenty lines of JavaScript. With [Trusted mode](GUIDE.md#trusted-mode) and camera permission, the browser takes a frame every two seconds, shrinks it to one pixel and checks how bright it is.
+Prop an old phone on a shelf facing the machine and ask your agent to let you know when the laundry’s done.
 
-That’s 1,800 samples an hour. If the room starts out bright and goes dark once, the tablet sends two reports. The frames stay on the tablet.
+The [camera example in the guide](GUIDE.md#process-camera-frames-locally) gets you most of the way there. With [Trusted mode](GUIDE.md#trusted-mode) and camera permission, the browser samples a frame every two seconds, shrinks it to a single pixel and checks how bright it is.
 
-Now suppose the light you care about is a little red LED on the washing machine. Averaging the whole frame would miss it. With the phone propped in place, the agent could adapt the same code to watch just the pixels around the LED.
-
-While the tab is visible, the phone can do that work locally. A [webhook](GUIDE.md#outgoing-webhooks) can wake the agent when the light goes out.
+The example measures the whole room. For the washing machine, the agent could change a few lines to sample just the red light. Keep the tab visible and the phone could take 1,800 readings over an hour, then [wake the agent](GUIDE.md#wake-an-agent-on-state-changes) once, when the light goes out. The video never needs to leave the phone.
 
 The agent can write the program that decides what’s worth its attention.
 
 ## What does it cost to change your mind?
 
-Say you spend $40 on a tablet for a [train departure board](examples/transit-board/). A week later you realize you always check the trains on your phone before you reach the front door.
+Say you mount a $40 tablet by the front door to show [train departures](examples/transit-board/). A week later you realize you always check the trains on your phone before you get downstairs.
 
-Move the tablet to the kitchen and try a [family calendar](examples/family-dashboard/). You’ve scrapped the project and kept every part you bought.
+Meanwhile, you’ve walked past the same overdue library book three mornings in a row.
+
+So you ask your agent to put a [family calendar](examples/family-dashboard/) on the same screen and show anything you need to take with you in big letters. You’ve scrapped the departure board and kept every part you bought, right down to the screws in the wall.
 
 You can decide where a screen belongs long before you know what it’s for.
 
@@ -69,7 +69,7 @@ Tap it twenty minutes late and the app works out when the oven will be free for 
 
 “The two baking dishes don’t fit side by side” would be an odd checkbox in a cooking app. It’s a perfectly ordinary sentence to add to your request. The agent can hardcode that constraint along with the five recipes.
 
-On Friday morning you [bring back the calendar](GUIDE.md#saved-screens). You may never run that code again.
+After dinner you clear the timers off the kitchen screen. You may never run that code again.
 
 ## Can’t the agent just serve a webpage?
 
@@ -77,11 +77,11 @@ Yes. If you’re sitting in front of one screen and happy to open a link, that�
 
 Now imagine you’re elbow-deep in bread dough. You ask your voice assistant to put the next step on the kitchen tablet. Who’s going to open the link?
 
-With Portal, the agent can send the next step to `Kitchen` over [HTTP or MCP](README.md#connect-your-agent). If the tablet is offline, Portal [saves the screen](GUIDE.md#saved-screens) and shows it when the browser reconnects.
+With Portal, you already did that when you paired the tablet. Your [agent](README.md#connect-your-agent) knows it as `Kitchen` and can put the recipe there while you keep kneading.
 
 A coding agent could build that machinery too. Suppose it did, just for Thanksgiving. On Friday morning, which parts would you delete?
 
-The timers and the oven schedule can go. You’d probably keep the part that knows which tablet is in the kitchen, reconnects when it wakes up and lets you [choose which agents can use it](GUIDE.md#api-keys).
+The timers and the oven schedule can go. You’d probably keep the part that remembers which tablet is in the kitchen, [restores the screen](GUIDE.md#saved-screens) when it reconnects and lets you [choose which agents can use it](GUIDE.md#api-keys).
 
 That’s the part Portal provides. You can give a new agent access to screens you’ve already paired. You could replace every app and every agent over the next few years and still call the same screen `Kitchen`.
 
@@ -109,11 +109,9 @@ Over the next few evenings you add the view from your first apartment and the or
 
 For your anniversary, you wrap up the old tablet with the house already on it.
 
-A few nights later, you glance up from your book and see that the light in her room has come on. You know she’s home. Neither of you has to start a conversation.
+A few nights later, you glance up from your book and see that the light in her room has come on. She’s home. You go back to reading.
 
-The Thanksgiving app lasted a day. A year later, you’re both still turning on the lights.
-
-An app store could have recommended a hundred ways to keep in touch. It was never going to put that cat in that window.
+If you were making software for a million people, you’d probably leave out the bit about the baking dishes. You’d certainly leave out the cat.
 
 The most valuable piece of software you own might have exactly two users.
 
