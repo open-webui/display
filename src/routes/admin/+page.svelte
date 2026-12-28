@@ -128,13 +128,14 @@
     };
     source.onerror = event => {
       if (stream !== source) return;
-      if (event.code === 401 || !screens || stream?.readyState === EventSource.CLOSED) {
+      if (event.code === 401 || event.code === 403 || !screens || stream?.readyState === EventSource.CLOSED) {
         stream?.close();
         screens = null;
         loading = false;
         viewer = '';
         key = '';
-        error = event.code === 401 ? 'Invalid API key' : 'Could not load saved screens';
+        error = event.code === 401 ? 'Invalid API key' :
+          event.code === 403 ? 'Enter the admin API key.' : 'Could not load saved screens';
       } else {
         error = 'Reconnecting…';
       }

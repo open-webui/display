@@ -94,7 +94,12 @@ KEY = os.environ.get("PORTAL_KEY", "").encode()
 if not KEY:
     raise RuntimeError("Set PORTAL_KEY before starting Portal")
 
-api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="Server PORTAL_KEY")
+admin_key = os.getenv("PORTAL_ADMIN_API_KEY", os.getenv("PORTAL_ADMIN_KEY"))
+if admin_key is not None and (not admin_key.strip() or admin_key.encode() == KEY):
+    raise RuntimeError("The admin API key must be non-empty and distinct from PORTAL_KEY")
+ADMIN_API_KEY = admin_key.encode() if admin_key is not None else KEY
+
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="Portal API key or admin API key")
 notifications = Notifications(configuration(os.getenv("PORTAL_WEBHOOKS", "[]")))
 broadcast = Display(history_dir if persist else None)
 displays: dict[str, Display] = {}
@@ -122,9 +127,25 @@ class PortalServer(uvicorn.Server):
         await super().shutdown(sockets)
 
 
-async def verify_api_key(api_key: str | None = Security(api_key_header)) -> None:
-    if not api_key or not secrets.compare_digest(api_key.encode(), KEY):
+def key_role(api_key: str) -> Literal["admin", "agent"] | None:
+    value = api_key.encode()
+    if secrets.compare_digest(value, ADMIN_API_KEY):
+        return "admin"
+    if secrets.compare_digest(value, KEY):
+        return "agent"
+    return None
+
+
+async def verify_api_key(api_key: str | None = Security(api_key_header)) -> str:
+    role = key_role(api_key or "")
+    if not role:
         raise HTTPException(401, "Invalid API key", headers={"WWW-Authenticate": "APIKey"})
+    return role
+
+
+async def verify_admin(role: str = Depends(verify_api_key)) -> None:
+    if role != "admin":
+        raise HTTPException(403, "Admin API key required")
 
 
 def is_local(request: Request) -> bool:
@@ -548,9 +569,17 @@ async def list_portal_history(viewer: Target | None = None) -> list[HistoryEntry
     return resolve(viewer).entries()
 
 
+async def history_access(admin: bool = False, role: str = Depends(verify_api_key)) -> bool:
+    if admin:
+        await verify_admin(role)
+    return admin
+
+
 @app.get("/portal/history/events", response_class=EventSourceResponse, include_in_schema=False,
-         dependencies=[Depends(verify_api_key), Depends(no_store)])
-async def history_events(display: Annotated[Display, Depends(resolve)], admin: bool = False) -> AsyncIterator[ServerSentEvent]:
+         dependencies=[Depends(no_store)])
+async def history_events(
+    admin: Annotated[bool, Depends(history_access)], display: Annotated[Display, Depends(resolve)]
+) -> AsyncIterator[ServerSentEvent]:
     """Keep Admin's viewer picker and selected library in sync."""
     previous = None
     encode = TypeAdapter(Any).dump_json
@@ -619,7 +648,7 @@ async def show_portal_revision(id: RevisionId, viewer: Target | None = None) -> 
     return Success(ok=True)
 
 
-@app.delete("/portal/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="delete_portal_revision")
+@app.delete("/portal/history/{id}", dependencies=[Depends(verify_admin)], operation_id="delete_portal_revision")
 async def delete_portal_revision(id: RevisionId, viewer: Target | None = None) -> Success:
     """Delete a revision from this library. A live screen stays visible until replaced or restarted."""
     resolve(viewer).remove(id)
@@ -627,7 +656,7 @@ async def delete_portal_revision(id: RevisionId, viewer: Target | None = None) -
     return Success(ok=True)
 
 
-@app.delete("/portal/history", dependencies=[Depends(verify_api_key)], operation_id="clear_portal_history")
+@app.delete("/portal/history", dependencies=[Depends(verify_admin)], operation_id="clear_portal_history")
 async def clear_portal_history(viewer: Target | None = None) -> Success:
     """Delete one viewer's history, or the broadcast library if omitted. Keep live screens and uploads."""
     display = resolve(viewer)
@@ -799,13 +828,13 @@ def create_file(file: Annotated[UploadFile, Depends(uploaded_file)]) -> FileInfo
 
 
 @app.put("/files/{name}", operation_id="replace_file",
-         dependencies=[Depends(verify_api_key)], openapi_extra=upload_schema)
+         dependencies=[Depends(verify_admin)], openapi_extra=upload_schema)
 def replace_file(name: Filename, file: Annotated[UploadFile, Depends(uploaded_file)]) -> FileInfo:
     """Replace an existing file at the same URL without changing the screen."""
     return save_file(file, name, replace=True)
 
 
-@app.delete("/files/{name}", dependencies=[Depends(verify_api_key)], operation_id="delete_file")
+@app.delete("/files/{name}", dependencies=[Depends(verify_admin)], operation_id="delete_file")
 def delete_file(name: Filename) -> Success:
     """Delete a stored file. This does not clear the live screen."""
     file_path(name).unlink()

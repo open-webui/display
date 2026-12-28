@@ -16,6 +16,7 @@ def server_options(command):
                            help="Working directory for portal.key and data/.")(command)
     command = click.option("--config", type=click.Path(exists=True, dir_okay=False, path_type=Path),
                            help="Use this TOML file instead of the user config.")(command)
+    command = click.option("--admin-api-key", help="Optional server admin API key (or set PORTAL_ADMIN_API_KEY).")(command)
     command = click.option("--api-key", help="API key (or set PORTAL_KEY).")(command)
     command = click.option("--port", type=click.IntRange(0, 65535), help="Bind port (default 8000).")(command)
     return click.option("--host", help="Bind host (default 0.0.0.0).")(command)
@@ -49,7 +50,8 @@ def mcp(transport: str, **options) -> None:
 
 
 def start(host: str | None, port: int | None, api_key: str | None, config: Path | None,
-          cwd: Path | None, isolated: bool, no_persist: bool, transport: str | None = None) -> None:
+          cwd: Path | None, isolated: bool, no_persist: bool, admin_api_key: str | None = None,
+          transport: str | None = None) -> None:
     if transport:
         try:
             from . import mcp_server
@@ -84,6 +86,19 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
             if key_file:
                 api_key = Path(key_file).read_text().strip()
 
+        if transport == "stdio":
+            if admin_api_key is not None:
+                raise click.UsageError("--admin-api-key configures a server. Use --api-key for a stdio connection.")
+        elif admin_api_key is None:
+            admin_api_key = os.getenv("PORTAL_ADMIN_API_KEY", os.getenv("PORTAL_ADMIN_KEY"))
+            admin_file = os.getenv("PORTAL_ADMIN_API_KEY_FILE")
+            if admin_api_key is not None and admin_file is not None:
+                raise click.UsageError("Specify only one admin API key source in the environment.")
+            if admin_file is not None:
+                admin_api_key = Path(admin_file).read_text().strip()
+            if admin_api_key is None:
+                admin_api_key = settings.get("admin_api_key")
+
         api_key = api_key or settings.get("api_key")
         if api_key is not None and not isinstance(api_key, str):
             raise click.UsageError("api_key must be a string.")
@@ -115,6 +130,10 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
         os.environ["PORTAL_PERSIST"] = "0"
     if "webhooks" in settings and "PORTAL_WEBHOOKS" not in os.environ:
         os.environ["PORTAL_WEBHOOKS"] = json.dumps(settings["webhooks"])
+    if admin_api_key is not None:
+        if not isinstance(admin_api_key, str) or not admin_api_key.strip() or admin_api_key == api_key:
+            raise click.UsageError("The admin API key must be a non-empty string distinct from the API key.")
+        os.environ["PORTAL_ADMIN_API_KEY"] = admin_api_key
     os.environ["PORTAL_KEY"] = api_key
     from .main import PortalServer, app
 

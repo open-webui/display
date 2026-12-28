@@ -14,6 +14,7 @@ from fastmcp.resources import ResourceContent, ResourceResult
 from fastmcp.tools import ToolResult
 from fastmcp.server import create_proxy
 from fastmcp.server.auth import AccessToken, TokenVerifier
+from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.providers.openapi import MCPType, RouteMap
 from mcp_types import AudioContent, ImageContent, ResourceLink
 from pydantic import Field
@@ -31,20 +32,29 @@ def stdio(url: str, key: str) -> None:
 
 
 def http_app() -> Starlette:
-    from .main import KEY, MAX_HTML_MB, MAX_UPLOAD_MIB, FileInfo, app, extensions, file_path, lifespan, media, notifications, save_file
+    from .main import (MAX_HTML_MB, MAX_UPLOAD_MIB, FileInfo, app, extensions, file_path, key_role,
+                       lifespan, media, notifications, save_file)
 
     class ApiKeyVerifier(TokenVerifier):
         async def verify_token(self, token: str) -> AccessToken | None:
-            if not secrets.compare_digest(token.encode(), KEY):
+            role = key_role(token)
+            if not role:
                 return None
-            return AccessToken(token=token, client_id="portal", scopes=[])
+            return AccessToken(token=token, client_id="portal", scopes=[role])
+
+    async def authenticate(request):
+        # The shared ASGI client must use the calling MCP session's permissions.
+        token = get_access_token()
+        if token is None:
+            raise ToolError("Missing API key")
+        request.headers["X-API-Key"] = token.token
 
     # MCP arguments are JSON. Adapt multipart uploads and binary responses below.
     mcp = FastMCP.from_fastapi(
         app=app,
         lifespan=lifespan,
         auth=ApiKeyVerifier(),
-        httpx_client_kwargs={"headers": {"X-API-Key": KEY.decode()}},
+        httpx_client_kwargs={"event_hooks": {"request": [authenticate]}},
         forward_client_headers=False,
         route_maps=[
             RouteMap(methods=["GET"], pattern=r"^/portal/events$", mcp_type=MCPType.EXCLUDE),
@@ -142,6 +152,9 @@ def http_app() -> Starlette:
     @mcp.tool
     def replace_file(name: Filename, data_base64: Media) -> FileInfo:
         """Replace existing media at the same URL without changing the screen."""
+        token = get_access_token()
+        if not token or "admin" not in token.scopes:
+            raise ToolError("Admin API key required")
         return upload(name, data_base64, replace=True)
 
     @mcp.tool
