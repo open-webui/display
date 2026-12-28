@@ -350,7 +350,7 @@
     <aside style:--sidebar-width={sidebarWidth + 'px'}
       class={['fixed inset-y-0 left-0 z-20 w-[min(380px,100vw-40px)] shrink-0 flex-col bg-base-50 dark:bg-base-950 md:relative md:w-(--sidebar-width)',
       drawer ? 'flex shadow-xl' : 'hidden', !collapsed && 'md:flex']}>
-      <div class="flex h-[38px] shrink-0 items-center gap-1 px-1">
+      <div class="flex h-[38px] shrink-0 items-center gap-1 px-1 md:px-1.5">
         <a class="me-auto grid size-8.5 place-items-center rounded-xl hover:bg-base-100 dark:hover:bg-base-900"
           href="/" target="_blank" rel="noopener" aria-label="Open Portal viewer" title="Open Portal viewer">
           <img src={logo} class="size-5 rounded-full dark:invert" alt="" />
@@ -359,7 +359,7 @@
           <span class="glyph size-4 mask-[url(iconoir/icons/sidebar-collapse.svg)]"></span>
         </button>
       </div>
-      <div class="flex min-h-0 flex-1 flex-col px-1 pb-1">
+      <div class="flex min-h-0 flex-1 flex-col px-1 pb-1 md:px-1.5">
         <nav class="flex flex-col gap-px px-1 pt-1 md:p-0" aria-label="Admin navigation">
           <button class="nav-item" disabled={loading || !available} onclick={newScreen}>
             <span class="glyph mask-[url(iconoir/icons/edit-pencil.svg)]"></span>New screen
@@ -516,7 +516,7 @@
     </dialog>
 
     <main class="relative flex min-w-0 flex-1 flex-col" inert={drawer}>
-      <header class={['flex min-h-10 shrink-0 items-center gap-1.5 px-3 pt-2 pb-1 md:min-h-9 md:pt-1', !page && !screen && !error && 'absolute inset-x-0 top-0']}>
+      <header class={['flex min-h-10 shrink-0 items-center gap-1.5 px-3 pt-2 pb-1 md:min-h-9 md:px-3.5 md:pt-1', !page && !screen && !error && 'absolute inset-x-0 top-0']}>
         {#if !sidebarOpen}
           <button class="icon tip below start -ms-1" aria-label="Open sidebar" onclick={toggleSidebar}>
             <span class="glyph size-4 mask-[url(iconoir/icons/sidebar-expand.svg)]"></span>
@@ -553,11 +553,11 @@
           {/if}
         {/if}
       </header>
-      {#if error}<p role="alert" class="px-3.5 text-xs text-base-700 md:px-3 dark:text-base-300">{error}</p>{/if}
+      {#if error}<p role="alert" class="px-3.5 text-xs text-base-700 dark:text-base-300">{error}</p>{/if}
       {#if page}
         {#key page}<AccessPanel {access} {page} {viewers} apiKey={key} view={selectViewer} />{/key}
       {:else if screen}
-        <div class="grid min-h-0 flex-1 place-items-center overflow-auto px-3 py-1 [container-type:size] md:py-0">
+        <div class="grid min-h-0 flex-1 place-items-center overflow-auto px-3 py-1 [container-type:size] md:px-3.5 md:py-0">
           <div class="w-full min-w-0 max-w-[calc((100cqh-2.5rem)*16/9)] md:relative md:max-w-[calc((100cqh-4rem)*16/9)]">
             <Preview id={screen.id} scope={screen.inherited ? '' : scope} data={screen.live ? liveData : 'null'} apiKey={key} bind:ready bind:duration />
             <div class="mt-1.5 flex items-center gap-0.5 text-xs text-base-600 md:absolute md:inset-x-0 dark:text-base-400">
@@ -574,7 +574,7 @@
         </div>
         {#if results.length > 1}
           <nav bind:this={strip} aria-label="Screen previews"
-            class="flex shrink-0 snap-x gap-3 overflow-x-auto overscroll-x-contain px-4 pt-2 md:px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] [scrollbar-width:none]"
+            class="flex shrink-0 snap-x gap-3 overflow-x-auto overscroll-x-contain px-4 pt-2 md:px-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] [scrollbar-width:none]"
             onwheel={event => { if (!event.deltaX && !event.ctrlKey) event.currentTarget.scrollLeft += event.deltaY; }}>
             {#each results as item (item.id)}
               <button class="group w-24 shrink-0 snap-center text-left first:ml-auto last:mr-auto" aria-current={!page && item.id === screen.id ? 'true' : undefined}

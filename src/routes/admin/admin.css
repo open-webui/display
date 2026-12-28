@@ -62,7 +62,7 @@
   }
   .admin .nav-item .glyph { @apply size-3.5; }
   .admin .panel {
-    @apply m-auto max-h-[calc(100dvh-1.5rem)] w-[26rem] max-w-[calc(100vw-1.5rem)] rounded-3xl bg-white px-4 pt-3 pb-4 md:px-3 text-[13px] text-base-900 shadow-xl backdrop:bg-black/45 dark:bg-base-900 dark:text-white dark:backdrop:bg-black/60;
+    @apply m-auto max-h-[calc(100dvh-1.5rem)] w-[26rem] max-w-[calc(100vw-1.5rem)] rounded-3xl bg-white px-4 pt-3 pb-4 md:px-3.5 text-[13px] text-base-900 shadow-xl backdrop:bg-black/45 dark:bg-base-900 dark:text-white dark:backdrop:bg-black/60;
   }
   .admin .popover {
     @apply fixed inset-auto m-0 w-40 rounded-xl bg-white p-1 text-[13px] text-base-800 shadow-[0_3px_20px_rgb(0_0_0/0.13)] dark:bg-base-850 dark:text-white dark:shadow-xl;

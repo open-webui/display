@@ -129,7 +129,7 @@
   }
 </script>
 
-<section class="@container flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-8 md:px-1">
+<section class="@container flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-8 md:px-1.5">
   <div class="sticky top-0 z-10 flex h-10 shrink-0 items-center gap-1 bg-white pb-2 md:mx-2 md:h-9 md:pb-1 dark:bg-base-900">
     <label class="flex h-full min-w-0 flex-1 items-center gap-2 text-base-400 dark:text-base-500">
       <span class="glyph mask-[url(iconoir/icons/search.svg)]"></span>
