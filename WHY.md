@@ -2,7 +2,9 @@
 
 Your agent can work for an hour without you, but everything it has to tell you ends up in a chat window you have to go and check. It can write any interface you’d want, and it has nowhere to put one.
 
-Portal gives it somewhere. Open Portal in a browser, name that screen once, and any agent you allow can use it.
+**As AI makes software nearly free to generate, the scarce and valuable thing becomes a place to put it.**
+
+Portal gives your agent that place. Open Portal in a browser, name that screen once, and any agent you allow can use it.
 
 > Keep the failing tests on my other monitor. As you fix them, cross them off.
 
@@ -10,7 +12,24 @@ You can get on with something else and glance over when you want to know how it�
 
 One chat window is easy enough to check. It gets harder with every agent you add, and with every hour they can work without you.
 
-**As AI makes software nearly free to generate, the scarce and valuable thing becomes a place to put it.**
+## The hardware is already there
+
+Getting an agent into your kitchen sounds like a hardware problem. Somebody would have to design a device, manufacture it, ship it and persuade you to find room for it on the counter.
+
+Most of that has already happened. The TV faces the couch, the second monitor sits next to your work, and the old phone in your drawer has a camera, a microphone and a speaker. Any screen with a compatible browser can be a Portal, so for many people the marginal hardware cost is **$0**.
+
+For a room that doesn’t have a screen yet, a used tablet costs about as much as a bare board with a touchscreen.
+
+| Hardware | Price (USD) |
+| --- | ---: |
+| [Raspberry Pi Pico W](https://www.adafruit.com/product/5526), board only | $6 |
+| Used Fire HD 8 Plus (2022, 32 GB) | $32 |
+| [Waveshare ESP32-S3 with 7″ touchscreen](https://www.waveshare.com/esp32-s3-touch-lcd-7.htm?sku=27078) | $37 |
+| Used [Fire HD 10 (2023, 32 GB)](https://developer.amazon.com/docs/device-specs/ft-device-specifications-firehd-models?v=firehd10_2023) | $40 |
+
+Board prices are retail listings. Tablet prices are rounded averages from a small sample of [Swappa sales reported in October 2026](https://swappa.com/blog/used-amazon-fire-tablet-buyers-guide/).
+
+Neither board can run a modern browser, so every new idea would mean writing new firmware. The tablet just opens the next page your agent writes.
 
 ## Can’t the agent just serve a webpage?
 
@@ -34,26 +53,7 @@ Now suppose you start using a second agent, from a different company, and it nee
 
 It makes more sense to keep the screens, their names and their permissions in one place that doesn’t belong to either agent. That’s the part Portal provides. You could replace every app and every agent over the next few years and still call the same screen `Kitchen`.
 
-## The screens you already have
-
-Any screen with a compatible browser can be a Portal, including your TV, a second monitor or the old tablet in a drawer. They’ve already been built, shipped and paid for. For many people, the marginal hardware cost is **$0**.
-
-If you do need another one, it doesn’t have to cost much.
-
-| Hardware | Price (USD) |
-| --- | ---: |
-| [Raspberry Pi Pico W](https://www.adafruit.com/product/5526), board only | $6 |
-| Used Fire HD 8 Plus (2022, 32 GB) | $32 |
-| [Waveshare ESP32-S3 with 7″ touchscreen](https://www.waveshare.com/esp32-s3-touch-lcd-7.htm?sku=27078) | $37 |
-| Used [Fire HD 10 (2023, 32 GB)](https://developer.amazon.com/docs/device-specs/ft-device-specifications-firehd-models?v=firehd10_2023) | $40 |
-
-Board prices are retail listings. Tablet prices are rounded averages from a small sample of [Swappa sales reported in October 2026](https://swappa.com/blog/used-amazon-fire-tablet-buyers-guide/).
-
-The Pico has 264 KB of memory and no screen. It’s great for reading a soil sensor, but it can’t open a webpage. The $37 board adds a touchscreen, and it still can’t run a modern browser. You’d be writing firmware for every new idea.
-
-For $3 more, the larger tablet has a bigger screen, cameras and speakers, all in a finished case. Its battery is probably tired, which matters much less on a kitchen wall next to an outlet. And it can run whatever page your agent writes.
-
-Your screens don’t all have to be in one place, either. Any screen that can [reach your Portal server](GUIDE.md#https-on-another-device) will do, including one in another city.
+It doesn’t even have to be your kitchen. Any screen that can [reach your Portal server](GUIDE.md#https-on-another-device) will do, including one in another city.
 
 ## Software as a gift
 
@@ -66,8 +66,6 @@ Over the next few evenings you add the view from your first apartment and the or
 For your anniversary, you wrap up the old tablet with the house already on it.
 
 A few nights later, you glance up from your book and see that the light in her room has come on. She’s home. You go back to reading.
-
-If you were making software for a million people, you’d probably leave out the bit about the baking dishes. You’d certainly leave out the cat.
 
 The most valuable piece of software you own might have exactly two users.
 
