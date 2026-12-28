@@ -63,9 +63,7 @@ It makes more sense to keep the screens, their names and their permissions in on
 
 It doesn’t even have to be your kitchen. Any screen that can [reach your Portal server](GUIDE.md#https-on-another-device) will do, including one in another city.
 
-## Software as a gift
-
-You and your partner live in different cities. A week before your anniversary, you find an old tablet in a drawer and ask your agent to make something for the two of you.
+Say you and your partner live in different cities. A week before your anniversary, you find an old tablet in a drawer and ask your agent to make something for the two of you.
 
 > Draw us a house with two rooms. Put my guitar in one and her plants in the other. Show the house on both our tablets. When either of us gets home, let us tap our window to turn on the light.
 
