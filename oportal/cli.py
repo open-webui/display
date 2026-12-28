@@ -9,6 +9,11 @@ import click
 import uvicorn
 
 
+mcp_option = click.option(
+    "--no-mcp", "mcp_enabled", flag_value=False, default=True, help="Serve the viewer and REST API without MCP."
+)
+
+
 def server_options(command):
     command = click.option("--no-persist", is_flag=True, help="Keep screens, live data and history in memory only.")(command)
     command = click.option("--isolated", is_flag=True, help="Ignore system and user configuration.")(command)
@@ -24,41 +29,40 @@ def server_options(command):
 
 @click.group(invoke_without_command=True)
 @click.version_option(package_name="oportal")
+@mcp_option
 @server_options
 @click.pass_context
 def main(ctx: click.Context, **options) -> None:
-    """Run Open WebUI Portal. Defaults to the run command."""
+    """Serve Portal, REST and Streamable HTTP MCP at /mcp."""
     if ctx.invoked_subcommand is None:
         ctx.invoke(run, **options)
+    elif ctx.invoked_subcommand == "mcp" and not options["mcp_enabled"]:
+        raise click.UsageError("--no-mcp cannot be used with the mcp command.")
     else:
         ctx.default_map = {ctx.invoked_subcommand: options}
 
 
 @main.command()
+@mcp_option
 @server_options
-def run(**options) -> None:
-    """Start the viewer and REST API."""
-    start(**options)
+def run(mcp_enabled: bool, **options) -> None:
+    """Start the viewer, REST API and Streamable HTTP MCP."""
+    start(transport="streamable-http" if mcp_enabled else None, **options)
 
 
 @main.command()
-@click.option("--transport", type=click.Choice(["stdio", "streamable-http"]), default="stdio", show_default=True)
+@click.option("--transport", type=click.Choice(["stdio", "streamable-http"]), default="streamable-http", show_default=True)
 @server_options
 def mcp(transport: str, **options) -> None:
-    """Connect over stdio or serve Portal with MCP over HTTP."""
+    """Serve Portal with MCP or connect to a running server over stdio."""
     start(transport=transport, **options)
 
 
 def start(host: str | None, port: int | None, api_key: str | None, config: Path | None,
-          cwd: Path | None, isolated: bool, no_persist: bool, admin_api_key: str | None = None,
-          transport: str | None = None) -> None:
+          cwd: Path | None, isolated: bool, no_persist: bool, transport: str | None,
+          admin_api_key: str | None = None) -> None:
     if transport:
-        try:
-            from . import mcp_server
-        except ModuleNotFoundError as exc:
-            if exc.name != "fastmcp":
-                raise
-            raise click.ClickException("Install oportal[mcp] or run uvx --from 'oportal[mcp]@latest' oportal mcp") from exc
+        from . import mcp_server
 
     if transport != "stdio":
         click.echo(f"Open WebUI Portal v{version('oportal')}")

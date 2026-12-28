@@ -673,11 +673,12 @@ wheels = [
 
 [[package]]
 name = "oportal"
-version = "0.4.0"
+version = "0.4.1"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
     { name = "fastapi" },
+    { name = "fastmcp" },
     { name = "filetype" },
     { name = "httpx2" },
     { name = "pydantic" },
@@ -688,16 +689,11 @@ dependencies = [
     { name = "uvicorn" },
 ]
 
-[package.optional-dependencies]
-mcp = [
-    { name = "fastmcp" },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.1,<9" },
     { name = "fastapi", specifier = ">=0.168.5,<1" },
-    { name = "fastmcp", marker = "extra == 'mcp'", specifier = ">=4.2.11,<5" },
+    { name = "fastmcp", specifier = ">=4.2.11,<5" },
     { name = "filetype", specifier = ">=1.2,<2" },
     { name = "httpx2", specifier = ">=2.18.2,<3" },
     { name = "pydantic", specifier = ">=2,<3" },

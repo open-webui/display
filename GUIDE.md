@@ -313,11 +313,19 @@ Requests require an API key. A disabled input or cancelled capture returns `403`
 
 ## MCP
 
+Portal serves MCP over **Streamable HTTP** at `/mcp` on the same port as the viewer and REST API. Start all three with `oportal` or `uvx oportal@latest`. Use `oportal --no-mcp` to disable MCP.
+
+In Open WebUI, choose **Streamable HTTP** and use `http://localhost:8000/mcp` with your [agent API key](#api-keys) as the bearer token. Use a URL reachable from the Open WebUI server. For other HTTP clients, send `Authorization: Bearer $PORTAL_API_KEY` to `$PORTAL_URL/mcp`.
+
+### Stdio
+
+For a stdio client, run the proxy against an existing Portal server. Set `PORTAL_URL` to the server’s base URL without `/mcp` and set `PORTAL_API_KEY` in the client environment.
+
 ```sh
-uvx --from 'oportal[mcp]@latest' oportal mcp --transport streamable-http
+uvx oportal@latest mcp --transport stdio
 ```
 
-Connect to `$PORTAL_URL/mcp` with `Authorization: Bearer $PORTAL_API_KEY`. For stdio, omit `--transport streamable-http` and set `PORTAL_URL` and `PORTAL_API_KEY` in the client.
+**Upgrading to 0.4.1** — Add `--transport stdio` to any client that launches `oportal mcp`. The bare command now starts the HTTP server. Existing `--transport streamable-http` commands and `oportal[mcp]` installs still work.
 
 ## Docker on Linux
 
@@ -327,7 +335,7 @@ docker run -d --pull=always --network host --restart unless-stopped \
   -e PORTAL_API_KEY -v portal-data:/app/data ghcr.io/open-webui/portal:latest
 ```
 
-Use `:mcp` to include MCP.
+Both `:latest` and `:mcp` serve MCP by default. To disable it, append `oportal --no-mcp` after the image name.
 
 ## From source
 

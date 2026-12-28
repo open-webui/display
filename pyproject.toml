@@ -1,6 +1,6 @@
 [project]
 name = "oportal"
-version = "0.4.0"
+version = "0.4.1"
 description = "Turn any browser into a physical interface for your AI agents."
 readme = "README.md"
 authors = [{ name = "Open WebUI, Inc." }]
@@ -9,6 +9,7 @@ license = "AGPL-3.0-only"
 dependencies = [
     "click>=8.1,<9",
     "fastapi>=0.168.5,<1",
+    "fastmcp>=4.2.11,<5",
     "filetype>=1.2,<2",
     "httpx2>=2.18.2,<3",
     "pydantic>=2,<3",
@@ -20,9 +21,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-mcp = [
-    "fastmcp>=4.2.11,<5",
-]
+# Keep existing oportal[mcp] installs working.
+mcp = []
 
 [project.urls]
 Repository = "https://github.com/open-webui/portal"

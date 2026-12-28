@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.1] - 2026-12-28
+
+### Changed
+
+- Portal now serves MCP over Streamable HTTP at `/mcp` by default alongside the viewer and REST API. The standard Python package and Docker image include MCP. Use `--no-mcp` to disable it.
+- **Stdio clients** must now launch `oportal mcp --transport stdio`. Running `oportal mcp` alone starts the HTTP server.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

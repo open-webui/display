@@ -6,7 +6,7 @@ COPY svelte.config.js tsconfig.json vite.config.ts ./
 COPY src/ src/
 RUN npm run check && npm run build
 
-FROM python:3.12-alpine AS base
+FROM python:3.12-alpine AS default
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY pyproject.toml uv.lock README.md LICENSE ./
@@ -17,14 +17,10 @@ RUN mkdir /app/data && chown 10001:10001 /app/data
 EXPOSE 8000
 HEALTHCHECK --interval=30s --start-period=5s --timeout=5s CMD ["python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/', timeout=3).close()"]
 
-FROM base AS mcp
-RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0,source=/uv,target=/bin/uv \
-    uv sync --locked --no-dev --no-cache --extra mcp
-USER 10001:10001
-CMD ["oportal", "mcp", "--transport", "streamable-http"]
-
-FROM base AS default
 RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0,source=/uv,target=/bin/uv \
     uv sync --locked --no-dev --no-cache
 USER 10001:10001
-CMD ["oportal", "run"]
+CMD ["oportal"]
+
+# Compatibility target for existing builds.
+FROM default AS mcp

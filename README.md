@@ -6,7 +6,7 @@ Most rooms already have a phone, tablet, laptop, or TV that can run Portal. No d
 
 Finally, a job for that old tablet in your drawer. We have JARVIS at home.
 
-Connect to Open WebUI via MCP and ask.
+Connect Portal to [Open WebUI via MCP](GUIDE.md#mcp) and ask.
 
 > Show my morning briefing in the kitchen.<br>
 > Put live departures by the front door.<br>
@@ -28,7 +28,9 @@ uvx oportal@latest --host 0.0.0.0 --admin-api-key open-sesame --api-key agent-00
 2. On the computer, open [Admin](http://localhost:8000/admin) in a new tab and sign in with `open-sesame`.
 3. Under **Viewers**, find the matching code, name the browser `Kitchen` and click **Approve**.
 
-In a second terminal, use `agent-007` to send a message to Kitchen.
+**MCP is on by default.** In Open WebUI, choose **Streamable HTTP**, enter `http://localhost:8000/mcp` and use `agent-007` as the bearer token. If Open WebUI runs elsewhere, replace `localhost` with the Portal host. Use `--no-mcp` to disable MCP.
+
+Or send a message to Kitchen over REST.
 
 ```sh
 curl http://localhost:8000/portal -H "X-API-Key: agent-007" \
