@@ -14,7 +14,7 @@ Open Portal on any screen, then just ask.
 
 That artifact you made in chat? It’s 65 inches now.
 
-[Browse examples](examples/README.md) · [Getting started](GUIDE.md)
+[Why Portal?](WHY.md) · [Browse examples](examples/README.md) · [Getting started](GUIDE.md)
 
 ### Try Portal
 
