@@ -22,7 +22,9 @@ That matters to everyone else in the kitchen, too. They can’t glance at your c
 
 Getting an agent into your kitchen sounds like a hardware problem. Somebody would have to design a device, manufacture it, ship it and persuade you to find room for it on the counter.
 
-Most of that has already happened. The TV faces the couch, the second monitor sits next to your work, and the old phone in your drawer has a camera, a microphone and a speaker. If you allow it, an agent can use those to notice things you’d never type into a chat. Any screen with a compatible browser can be a Portal, so for many people the marginal hardware cost is **$0**.
+Most of that has already happened. Any screen with a compatible browser can be a Portal, and it doesn’t have to be a separate device. It can be a window next to your editor, on the laptop you’re already using.
+
+When you want one somewhere else, the TV already faces the couch, and the old phone in your drawer has a camera, a microphone and a speaker. If you allow it, an agent can use those to notice things you’d never type into a chat. For many people, the marginal hardware cost would be **$0**.
 
 For a room that doesn’t have a screen yet, a used tablet costs about as much as a bare board with a touchscreen.
 
