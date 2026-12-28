@@ -1,14 +1,30 @@
 # Why Portal?
 
-There’s probably an old phone or tablet in a drawer somewhere in your home. It has a touchscreen, a camera, a microphone, speakers and a web browser. It’s only in there because you bought a better one.
+Count the screens in your home. There’s probably a TV, a laptop and a phone or two. Maybe there’s a second monitor on your desk and an old tablet in a drawer. Most of them can open a web browser.
 
-Open Portal on it and your AI agent can put it to work. Say what you want, and the agent writes an app and puts it on that screen. If you allow it, the app can see and hear the room too.
+Any screen with a compatible browser can be a Portal. Open Portal on it, tell your AI agent what you want to see there, and the agent writes the app.
 
-Tonight it’s a set of kitchen timers. Tomorrow you can ask for something nobody has ever made an app for. Most devices do what somebody decided years before you bought them, but this one does whatever you need that day.
+> Keep the failing tests on my other monitor. As you fix them, cross them off.
 
-## The phone in your drawer
+If you allow it, the app can use the camera and microphone too. Tomorrow you can ask for something nobody has ever made an app for.
 
-Here’s what the phone in that drawer is up against.
+Most devices do what somebody decided years before you bought them. A Portal does whatever you need that day.
+
+## The screens you already have
+
+They’ve already been built, shipped and paid for. For many people, the marginal hardware cost is **$0**.
+
+Some are already in the right place. The TV faces the couch, and the second monitor sits next to your work. An old phone is useful for a different reason. You can put it anywhere, because you no longer need it in your pocket.
+
+Try a shelf facing your washing machine. The machine is fifteen years old and has no Wi-Fi, but it does have a little red light that goes out when the cycle finishes. Ask your agent to let you know when the laundry’s done.
+
+The agent doesn’t have to sit there watching video. It can write a small program that [checks the light every two seconds](GUIDE.md#process-camera-frames-locally) in the phone’s browser and [wakes it](GUIDE.md#wake-an-agent-on-state-changes) once, when the light goes out. You’ll need to turn on camera access and [Trusted mode](GUIDE.md#trusted-mode) and keep the page visible. The video never has to leave the phone.
+
+A better model could write a better program tomorrow, and the same old phone could run it. A browser update can even give that phone [abilities](GUIDE.md#discover-capabilities) it didn’t have when you bought it.
+
+## If you need another one
+
+It doesn’t have to cost much.
 
 | Hardware | Price (USD) |
 | --- | ---: |
@@ -16,27 +32,12 @@ Here’s what the phone in that drawer is up against.
 | Used Fire HD 8 Plus (2022, 32 GB) | $32 |
 | [Waveshare ESP32-S3 with 7″ touchscreen](https://www.waveshare.com/esp32-s3-touch-lcd-7.htm?sku=27078) | $37 |
 | Used [Fire HD 10 (2023, 32 GB)](https://developer.amazon.com/docs/device-specs/ft-device-specifications-firehd-models?v=firehd10_2023) | $40 |
-| The phone in your drawer | $0 |
 
 Board prices are retail listings. Tablet prices are rounded averages from a small sample of [Swappa sales reported in October 2026](https://swappa.com/blog/used-amazon-fire-tablet-buyers-guide/).
 
 The Pico has 264 KB of memory and no screen. It’s great for reading a soil sensor, but it can’t open a webpage. The $37 board adds a touchscreen, and it still can’t run a modern browser. You’d be writing firmware for every new idea.
 
-For $3 more, the larger tablet runs whatever page your agent writes. It has a bigger screen, cameras and speakers, all in a finished case. You also get a tired battery. That puts off secondhand buyers, but it matters much less on a kitchen wall next to an outlet.
-
-The drawer isn’t the only place to look. Portal works on any screen that can display a compatible browser, including your TV or the second monitor on your desk. That hardware has already been built, shipped and paid for. For many people, the marginal hardware cost is **$0**.
-
-> Keep the failing tests on my other monitor. As you fix them, cross them off.
-
-The phone in the drawer even has one advantage over the better one in your pocket, which leaves the kitchen whenever you do.
-
-**Your old phone is valuable precisely because you’re willing to leave it somewhere.**
-
-You could leave it on a shelf facing your washing machine. The machine is fifteen years old and has no Wi-Fi, but it does have a little red light that goes out when the cycle finishes. Ask your agent to let you know when the laundry’s done.
-
-The agent doesn’t have to sit there watching video. It can write a small program that [checks the light every two seconds](GUIDE.md#process-camera-frames-locally) in the phone’s browser and [wakes it](GUIDE.md#wake-an-agent-on-state-changes) once, when the light goes out. You’ll need to turn on camera access and [Trusted mode](GUIDE.md#trusted-mode) and keep the page visible. The video never has to leave the phone.
-
-A better model could write a better program tomorrow, and the same old phone could run it. A browser update can even give that phone [abilities](GUIDE.md#discover-capabilities) it didn’t have when you put it in the drawer.
+For $3 more, the larger tablet has a bigger screen, cameras and speakers, all in a finished case. Its battery is probably tired, which matters much less on a kitchen wall next to an outlet. And it can run whatever page your agent writes.
 
 ## Can’t the agent just serve a webpage?
 
