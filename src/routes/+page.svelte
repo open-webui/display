@@ -212,7 +212,7 @@
   }
 
   function connectViewer() {
-    stream = new EventSource('/events?viewer=true');
+    stream = new EventSource('/events?viewer=true&register=true');
     stream.onerror = reconnect;
     stream.addEventListener('media', event => {
       active?.cancel();

@@ -90,7 +90,6 @@ class Layer:
     content: str | None
     data: dict | None = None
     trusted: bool = False
-    targeted: bool = False
     token: str = field(default_factory=lambda: secrets.token_hex(16))
     data_version: int = 0
     state: dict = field(default_factory=dict)

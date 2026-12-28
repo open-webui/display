@@ -1,6 +1,5 @@
 import asyncio
 import json
-import logging
 import os
 import re
 import secrets
@@ -10,8 +9,6 @@ import tempfile
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime
-from html import unescape
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -31,39 +28,29 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 from . import trusted
 from .media import FORMATS, MediaRequest, ViewerMedia
 from .notifications import EventFilter, EventPage, Notifications, Timestamp, configuration
+from .screens import Display, HistoryEntry, RenameRequest, SavedScreen, ScreenContent, linked_files
 from .viewer import MAX_OVERLAYS, Layer, Message, OverlayId, Registration, Session, Target, Viewer, ViewerReport
 
 
 @asynccontextmanager
 async def lifespan(_app: object) -> AsyncIterator[None]:
+    broadcast.restore()
     if persist:
-        if history_dir.is_symlink():
-            raise RuntimeError("History directory cannot be a symlink")
-        history_dir.mkdir(mode=0o700, exist_ok=True)
-        for path in history_dir.glob("*.json"):
-            if not re.fullmatch(r"[1-9][0-9]*", path.stem) or path.is_symlink() or not path.is_file():
-                continue
-            try:
-                data = SavedScreen.model_validate_json(path.read_bytes())
-                revision = int(path.stem)
-                history[revision] = history_entry(revision, path.stat().st_mtime, data)
-            except (OSError, ValueError):
-                logging.warning("Skipping unreadable screen %s", path)
-        if active_file.is_file() and not active_file.is_symlink():
-            try:
-                revision = int(active_file.read_text())
-                data = read_revision(revision)
-                posted = active_file.stat().st_mtime
-                show(data.content, posted + data.duration if data.duration else None, revision)
-            except (OSError, ValueError, HTTPException):
-                logging.warning("Could not restore the saved screen")
+        for folder in history_dir.iterdir():
+            if re.fullmatch(r"[0-9a-f]{24}", folder.name) and folder.is_dir() and not folder.is_symlink():
+                display = Display(folder, folder.name)
+                display.restore()
+                displays[folder.name] = display
+    for display in [broadcast, *displays.values()]:
+        schedule(display)
     notifications.start()
     try:
         yield
     finally:
         await notifications.stop()
-        if timer:
-            timer.cancel()
+        for display in [broadcast, *displays.values()]:
+            if display.timer:
+                display.timer.cancel()
         for tab in list(tabs.values()):
             tab.close()
 
@@ -76,11 +63,6 @@ files = Path(os.getenv("PORTAL_DATA", "data"))
 files.mkdir(exist_ok=True, parents=True)
 persist = os.getenv("PORTAL_PERSIST", "1").lower() not in {"0", "false", "off", "no"}
 history_dir = files / "history"
-active_file = history_dir / "current"
-
-PORTAL_HISTORY_LIMIT = int(os.getenv("PORTAL_HISTORY_LIMIT", "50"))
-if PORTAL_HISTORY_LIMIT < 1:
-    raise RuntimeError("PORTAL_HISTORY_LIMIT must be positive")
 MAX_HTML_MB = int(os.getenv("MAX_HTML_MB", "2"))
 MAX_UPLOAD_MIB = int(os.getenv("MAX_UPLOAD_MIB", "500"))
 MAX_UPLOAD = MAX_UPLOAD_MIB * 1024 * 1024
@@ -112,12 +94,9 @@ if not KEY:
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="Server PORTAL_KEY")
 notifications = Notifications(configuration(os.getenv("PORTAL_WEBHOOKS", "[]")))
-timer: asyncio.TimerHandle | None = None
-current: str | None = None
-current_revision: int | None = None
-live_data: dict[str, Any] | None = None
+broadcast = Display(history_dir if persist else None)
+displays: dict[str, Display] = {}
 page_version = 0
-displayed_files: set[str] = set()
 tabs: dict[str, Session] = {}
 revision = time.time_ns() // 1000
 changed = asyncio.Event()
@@ -131,8 +110,9 @@ class PortalServer(uvicorn.Server):
         global stopping
         stopping = True
         notifications.close_streams()
-        if timer:
-            timer.cancel()
+        for display in [broadcast, *displays.values()]:
+            if display.timer:
+                display.timer.cancel()
         for tab in list(tabs.values()):
             tab.close()
         changed.set()
@@ -174,6 +154,67 @@ media = ViewerMedia(notify_viewers)
 viewers = media.viewers
 
 
+def resolve(viewer: Target | None = None) -> Display:
+    if viewer is None:
+        return broadcast
+    key = viewer.strip().casefold()
+    if key in displays:
+        return displays[key]
+    # A stale ID must never fall through to a browser claiming that ID as its name.
+    if re.fullmatch(r"[0-9a-f]{16}|[0-9a-f]{24}", key):
+        raise HTTPException(404, "Viewer unavailable")
+    matches = [d for d in displays.values() if d.selection.name.casefold() == key]
+    if len(matches) > 1:
+        raise HTTPException(409, "Multiple viewers match. Specify a viewer ID from get_portal.")
+    if not matches:
+        raise HTTPException(404, "Viewer unavailable")
+    return matches[0]
+
+
+def screen_data(display: Display) -> dict | None:
+    if display.selection.inherit and display.selection.data is None:
+        return broadcast.selection.data
+    return display.selection.data
+
+
+def screen_layer(display: Display) -> Layer:
+    page = broadcast if display.selection.inherit else display
+    return Layer(page.content, screen_data(display), files=page.files)
+
+
+def schedule(display: Display):
+    if (deadline := display.selection.expires_at) is not None:
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            expire(display)
+        else:
+            display.timer = asyncio.get_running_loop().call_later(remaining, expire, display)
+
+
+def expire(display: Display):
+    display.select()
+    publish(display, expired=True)
+
+
+def publish(display: Display, *, expired: bool = False):
+    global page_version
+    if display is broadcast:
+        page_version += 1
+    schedule(display)
+    for dest in displays.values() if display is broadcast else [display]:
+        if display is broadcast:
+            # Expiring a broadcast must not interrupt a later viewer-specific page.
+            if expired and not dest.selection.inherit:
+                continue
+            if not dest.selection.inherit or dest.selection.data is not None:
+                dest.select(inherit=True)
+        tab = tabs.get(dest.client)
+        if tab and not (expired and tab.layers[None].trusted):
+            tab.replace(None, screen_layer(dest))
+    notify_viewers()
+    notify_history()
+
+
 @app.post("/viewers/{id}", include_in_schema=False, max_body_size=128 * 1024)
 async def update_viewer(id: str, viewer: Registration | Message, request: Request) -> Response:
     tab = tabs.get(id)
@@ -192,6 +233,22 @@ async def update_viewer(id: str, viewer: Registration | Message, request: Reques
         viewer.capabilities.trusted = dict.fromkeys(viewer.capabilities.trusted, "disabled")
     previous = viewers[id]
     info = media.report(id, ViewerReport(**viewer.model_dump(exclude={"identity"})), viewer.identity)
+    if info.id not in displays:
+        # Duplicate tabs and clients without browser storage have temporary IDs.
+        folder = history_dir / info.id if persist and len(info.id) == 24 else None
+        displays[info.id] = Display(folder, info.id)
+    display = displays[info.id]
+    if not previous:
+        display.client = id
+        initial = tab.layers[None]
+        if not display.selection.inherit or initial.content != broadcast.content or initial.data != screen_data(display):
+            tab.replace(None, screen_layer(display))
+    if not previous or previous.name != info.name:
+        if display.selection.name != info.name:
+            display.selection.name = info.name
+            if display.saved:
+                display.persist()
+        notify_history()
     if previous and ((previous.screen and not info.screen) or (previous.trusted and not info.trusted)):
         tab.revoke(screen=info.screen)
     elif info != previous:
@@ -263,7 +320,7 @@ async def agent_subscription(
 
 @app.get("/events", include_in_schema=False, response_class=EventSourceResponse, dependencies=[Depends(no_store)])
 async def events(
-    viewer: bool = False,
+    viewer: bool = False, register: bool = False,
     subscription: Annotated[AsyncIterator[ServerSentEvent] | None, Depends(agent_subscription)] = None,
 ) -> AsyncIterator[ServerSentEvent]:
     if subscription is not None:
@@ -274,7 +331,7 @@ async def events(
     tab = None
     if viewer:
         viewers[client] = None
-        tab = tabs[client] = Session(client, notify_viewers, Layer(current, live_data),
+        tab = tabs[client] = Session(client, notify_viewers, Layer(None) if register else screen_layer(broadcast),
                                      lambda *args: notifications.publish(viewers.get(client), *args))
     seen = -1
     media_token = None
@@ -289,13 +346,22 @@ async def events(
                     yield update
             elif seen != page_version:
                 seen = page_version
-                yield ServerSentEvent(raw_data=json.dumps(current))
+                yield ServerSentEvent(raw_data=json.dumps(broadcast.content))
             await event.wait()
     finally:
         if tab:
             tabs.pop(client, None)
             tab.close()
+            info = viewers[client]
             media.disconnect(client)
+            if info:
+                display = displays[info.id]
+                display.client = None
+                if len(info.id) != 24 or not display.saved:
+                    if display.timer:
+                        display.timer.cancel()
+                    del displays[info.id]
+                notify_history()
 
 
 @app.get("/proxy", include_in_schema=False)
@@ -336,35 +402,6 @@ def proxy(url: str) -> Response:
         raise HTTPException(400, "Invalid URL", headers=headers)
 
 
-HTML = Annotated[str, Field(pattern=r"\S", description="Non-blank HTML rendered in a sandbox.")]
-
-
-class ScreenContent(BaseModel, extra="forbid"):
-    """Show HTML until replaced or expired, or clear the screen."""
-
-    content: HTML | None = Field(description="HTML to show, or null to clear the targeted layer.")
-    duration: float | None = Field(
-        default=None, gt=0, strict=True, allow_inf_nan=False,
-        description="Seconds until expiry. Omit to keep a screen until replaced. Overlays default to 10 seconds."
-    )
-
-    @model_validator(mode="before")
-    @classmethod
-    def accept_html(cls, data: object) -> object:
-        if isinstance(data, bytes):
-            try:
-                return {"content": data.decode()}
-            except UnicodeDecodeError:
-                raise HTTPException(400, "Expected UTF-8 HTML")
-        return data
-
-    @model_validator(mode="after")
-    def validate_duration(self) -> "ScreenContent":
-        if self.content is None and self.duration is not None:
-            raise ValueError("Omit duration when clearing")
-        return self
-
-
 class PortalRequest(ScreenContent):
     """Send HTML to a screen or an independent overlay."""
 
@@ -393,51 +430,7 @@ class PortalRequest(ScreenContent):
         return self
 
 
-ScreenTitle = Annotated[str, Field(pattern=r"\S", max_length=120, description="Name in the saved screens list.")]
-
-
-class SavedScreen(ScreenContent):
-    """HTML saved in history without changing the live screen."""
-    content: HTML
-    title: ScreenTitle | None = Field(default=None, description="Saved name. Defaults to the HTML title or heading.")
-
-
-class RenameRequest(BaseModel, extra="forbid"):
-    title: ScreenTitle
-
-
-class HistoryEntry(BaseModel):
-    id: int = Field(description="Revision ID for retrieving the full HTML.")
-    created_at: datetime = Field(description="When the screen was posted, in UTC.")
-    preview: str = Field(description="First 120 characters of the HTML.")
-    title: str | None = Field(description="Saved name, or a title derived from the HTML when available.")
-    live: bool = Field(default=False, description="Whether this revision is on screen.")
-
-
-def history_entry(revision: int, created_at: float, data: SavedScreen) -> HistoryEntry:
-    content = data.content
-    match = re.search(r"<title\b[^>]*>([^<]+)", content, re.I) or re.search(r"<h1\b[^>]*>([^<]+)", content, re.I)
-    title = unescape(match[1] if match else content.partition("<")[0]).strip()[:120]
-    return HistoryEntry(id=revision, created_at=created_at, preview=content[:120], title=data.title or title or None)
-
-
 RevisionId = Annotated[int, PathParam(gt=0, description="Revision ID returned by list_portal_history.")]
-history: dict[int, HistoryEntry] = {}
-session: dict[int, SavedScreen] = {}
-
-
-def read_revision(revision: int) -> SavedScreen:
-    if revision not in history:
-        raise HTTPException(404, "Revision not found")
-    if not persist:
-        return session[revision]
-    path = history_dir / f"{revision}.json"
-    if path.is_symlink() or not path.is_file():
-        raise HTTPException(404, "Revision not found")
-    try:
-        return SavedScreen.model_validate_json(path.read_bytes())
-    except (OSError, ValidationError):
-        raise HTTPException(500, "Could not read revision")
 
 
 class PortalState(BaseModel):
@@ -464,11 +457,12 @@ async def get_portal(response: Response, request: Request, viewer: Target | None
     """Read screens and viewer state. Target a viewer by ID or name. Use include=capabilities for full
     status or since=revision to wait for changes."""
     response.headers["Cache-Control"] = "no-store"
-    target = tabs[media.target(viewer)] if viewer else None
+    display = resolve(viewer)
     deadline = time.monotonic() + timeout
     while True:
-        if target and target.client not in tabs:
+        if viewer and displays.get(display.viewer) is not display:
             raise HTTPException(404, "Viewer disconnected")
+        target = tabs.get(display.client)
         version = target.revision if target else revision
         remaining = deadline - time.monotonic()
         if since != version or remaining <= 0 or stopping:
@@ -480,10 +474,10 @@ async def get_portal(response: Response, request: Request, viewer: Target | None
             await asyncio.wait_for(wake.wait(), min(remaining, 1))
         except TimeoutError:
             pass
-    screen = target.layers.get(None) if target else None
-    return PortalState(content=screen.content if screen else current, data=screen.data if screen else live_data,
-                       revision=version, viewers=[tabs[k].describe(v, detailed=include == "capabilities") for k, v in viewers.items()
-                                                  if v and (not target or k == target.client)])
+    screen = target.layers[None] if target else screen_layer(display)
+    return PortalState(content=screen.content, data=screen.data, revision=version,
+                       viewers=[tabs[k].describe(v, detailed=include == "capabilities") for k, v in viewers.items()
+                                if v and (not viewer or k == display.client)])
 
 
 @app.post(
@@ -506,36 +500,67 @@ async def get_portal_media(data: MediaRequest, request: Request) -> Response:
 async def set_portal_data(data: Annotated[dict[str, Any], Body(
     description="Complete JSON object. Use viewer and overlay_id query parameters for routing.", examples=[{"temperature": 24}]
 )], viewer: Target | None = None, overlay_id: OverlayId | Literal[""] | None = None) -> Success:
-    global live_data
-    targets = [tabs[media.target(viewer)]] if viewer else list(tabs.values())
-    layers = [(t, t.layers.get(overlay_id)) for t in targets]
-    broadcast = not viewer and overlay_id is None
-    if broadcast and current is not None:
-        live_data = data
-    elif not any(layer and layer.content is not None for _, layer in layers):
-        raise HTTPException(409, "Set matching content before sending data")
-    for tab, layer in layers:
+    display = resolve(viewer)
+    targets = [display] if viewer else list(displays.values())
+    updated = False
+    if overlay_id is None and not viewer and broadcast.content is not None:
+        broadcast.selection.data = data
+        broadcast.persist()
+        updated = True
+    for dest in targets:
+        tab = tabs.get(dest.client)
+        layer = tab.layers.get(overlay_id) if tab else None
+        if overlay_id is None and not (layer and layer.trusted):
+            page = broadcast if dest.selection.inherit else dest
+            if page.content is not None:
+                # An untargeted update replaces local data, preserving each viewer's HTML.
+                if viewer or page is dest or dest.selection.data is not None:
+                    dest.selection.data = data if viewer or page is dest else None
+                    dest.persist()
+                updated = True
         if layer and layer.content is not None:
             layer.data = data
             layer.data_version += 1
             tab.changed()
+            updated = True
+    if not updated:
+        raise HTTPException(409, "Set matching content before sending data")
     notify_viewers()
+    if overlay_id is None:
+        notify_history()
     return Success(ok=True)
 
 
 @app.get("/portal/history", dependencies=[Depends(verify_api_key), Depends(no_store)], operation_id="list_portal_history")
-async def list_portal_history() -> list[HistoryEntry]:
-    """List recent screens newest first. Use a revision ID to read the full HTML."""
-    return [history[key].model_copy(update={"live": key == current_revision}) for key in sorted(history, reverse=True)]
+async def list_portal_history(viewer: Target | None = None) -> list[HistoryEntry]:
+    """List one viewer's saved screens newest first. Omit viewer for the broadcast library."""
+    return resolve(viewer).entries()
 
 
 @app.get("/portal/history/events", response_class=EventSourceResponse, include_in_schema=False,
          dependencies=[Depends(verify_api_key), Depends(no_store)])
-async def history_events() -> AsyncIterator[list[HistoryEntry]]:
-    """Send the current list on connect and whenever history or the live selection changes."""
+async def history_events(display: Annotated[Display, Depends(resolve)], admin: bool = False) -> AsyncIterator[ServerSentEvent]:
+    """Keep Admin's viewer picker and selected library in sync."""
+    previous = None
     while not stopping:
         event = history_changed
-        yield await list_portal_history()
+        if display.viewer:
+            display = displays.get(display.viewer, display)
+        entries = display.entries()
+        snapshot = entries
+        if admin:
+            inherited = broadcast.history.get(broadcast.selection.revision) if display.selection.inherit else None
+            snapshot = {
+                "screens": entries,
+                "inherited": inherited,
+                "data": screen_data(display),
+                "viewers": [{"id": d.viewer, "name": d.selection.name, "online": bool(d.client)}
+                            for d in displays.values()],
+                "overrides": any(not d.selection.inherit or d.selection.data is not None for d in displays.values()),
+            }
+        if snapshot != previous:
+            previous = snapshot
+            yield ServerSentEvent(data=snapshot)
         await event.wait()
 
 
@@ -545,90 +570,55 @@ def notify_history() -> None:
     history_changed = asyncio.Event()
 
 
-def write_revision(revision: int, data: SavedScreen, created_at: float) -> None:
-    if persist:
-        with tempfile.TemporaryDirectory(dir=history_dir) as folder:
-            temp = Path(folder) / "revision"
-            temp.touch(mode=0o600)
-            temp.write_text(data.model_dump_json(exclude_none=True), encoding="utf-8")
-            os.utime(temp, (created_at, created_at))
-            temp.replace(history_dir / f"{revision}.json")
-    else:
-        session[revision] = data
-    history[revision] = history_entry(revision, created_at, data)
-    notify_history()
-
-
-def save_revision(data: SavedScreen, *, publish: bool) -> HistoryEntry:
-    # Saving a draft must not evict the live screen or lose it on restart.
-    if not publish and PORTAL_HISTORY_LIMIT == 1 and current_revision in history:
-        raise HTTPException(409, "History needs room for both the live screen and a saved version")
-    revision = max(time.time_ns() // 1000, max(history, default=0) + 1)
-    write_revision(revision, data, time.time())
-    while len(history) > PORTAL_HISTORY_LIMIT:
-        remove_revision(min(key for key in history if publish or key != current_revision))
-    return history[revision]
-
-
 @app.post("/portal/history", dependencies=[Depends(verify_api_key)], operation_id="save_portal_revision",
           status_code=201, max_body_size=MAX_HTML_MB * 1_000_000)
-async def save_portal_revision(data: SavedScreen) -> HistoryEntry:
-    """Save a new version without changing the live screen. Call show_portal_revision with its ID to put it live."""
-    return save_revision(data, publish=False)
+async def save_portal_revision(data: SavedScreen, viewer: Target | None = None) -> HistoryEntry:
+    """Save a draft in the viewer's library, or the broadcast library if omitted."""
+    entry = resolve(viewer).save(data, publish=False)
+    notify_history()
+    return entry
 
 
 @app.patch("/portal/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="rename_portal_revision")
-async def rename_portal_revision(id: RevisionId, data: RenameRequest) -> Success:
-    """Rename a saved screen without changing the HTML, timer, live data or history order."""
-    saved = read_revision(id).model_copy(update={"title": data.title.strip()})
-    write_revision(id, saved, history[id].created_at.timestamp())
+async def rename_portal_revision(id: RevisionId, data: RenameRequest, viewer: Target | None = None) -> Success:
+    """Rename a saved screen in the selected library without changing its live content."""
+    display = resolve(viewer)
+    saved = display.read(id).model_copy(update={"title": data.title.strip()})
+    display.store(id, saved, display.history[id].created_at.timestamp())
+    notify_history()
     return Success(ok=True)
 
 
 @app.get("/portal/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="get_portal_revision")
-async def get_portal_revision(id: RevisionId, response: Response) -> ScreenContent:
-    """Read a previous screen and its original duration. Edit and submit it to set_portal to create a new revision."""
+async def get_portal_revision(id: RevisionId, response: Response, viewer: Target | None = None) -> ScreenContent:
+    """Read HTML and duration from the selected viewer's library or the broadcast library."""
     response.headers["Cache-Control"] = "no-store"
-    return read_revision(id)
+    return resolve(viewer).read(id)
 
 
 @app.post("/portal/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="show_portal_revision")
-async def show_portal_revision(id: RevisionId) -> Success:
-    """Show a saved screen without duplicating it. Restart its original timer and reset live data."""
-    activate(id, read_revision(id))
+async def show_portal_revision(id: RevisionId, viewer: Target | None = None) -> Success:
+    """Show a saved revision on its viewer or broadcast if omitted. Restarts the timer and resets data."""
+    display = resolve(viewer)
+    display.select(id, display.read(id))
+    publish(display)
     return Success(ok=True)
 
 
-def remove_revision(revision: int) -> None:
-    if persist:
-        (history_dir / f"{revision}.json").unlink(missing_ok=True)
-    else:
-        del session[revision]
-    del history[revision]
-    notify_history()
-
-
 @app.delete("/portal/history/{id}", dependencies=[Depends(verify_api_key)], operation_id="delete_portal_revision")
-async def delete_portal_revision(id: RevisionId) -> Success:
-    """Permanently delete one revision. If it is live, it stays visible but will not return on restart."""
-    if id not in history:
-        raise HTTPException(404, "Revision not found")
-    if persist and active_file.is_file() and not active_file.is_symlink() and active_file.read_text() == str(id):
-        active_file.unlink()
-    remove_revision(id)
+async def delete_portal_revision(id: RevisionId, viewer: Target | None = None) -> Success:
+    """Delete a revision from this library. A live screen stays visible until replaced or restarted."""
+    resolve(viewer).remove(id)
+    notify_history()
     return Success(ok=True)
 
 
 @app.delete("/portal/history", dependencies=[Depends(verify_api_key)], operation_id="clear_portal_history")
-async def clear_portal_history() -> Success:
-    """Permanently delete all revisions. Keep the live screen and uploads. The next startup will be idle."""
-    if persist:
-        active_file.unlink(missing_ok=True)
-        for path in history_dir.glob("*.json"):
-            if re.fullmatch(r"[1-9][0-9]*", path.stem) and path.is_file() and not path.is_symlink():
-                path.unlink()
-    history.clear()
-    session.clear()
+async def clear_portal_history(viewer: Target | None = None) -> Success:
+    """Delete one viewer's history, or the broadcast library if omitted. Keep live screens and uploads."""
+    display = resolve(viewer)
+    for key in list(display.history):
+        display.remove(key)
     notify_history()
     return Success(ok=True)
 
@@ -639,7 +629,7 @@ async def clear_portal_history() -> Success:
     dependencies=[Depends(verify_api_key)],
     max_body_size=MAX_HTML_MB * 1_000_000,
     description=(
-        "Show sandboxed HTML or clear with null. Target a viewer by ID or name, or broadcast. "
+        "Show sandboxed HTML or clear with null. Target a viewer by ID or name. Omit viewer to broadcast. "
         "Use overlay=true for a click-through overlay, optionally named with overlay_id. "
         "Use wait=true for one viewer's result. Trusted mode requires viewer opt-in."
     ),
@@ -656,75 +646,45 @@ async def set_portal(request: Request, data: Annotated[PortalRequest, Body(opena
     }},
     "dismiss": {"summary": "Dismiss the overlay", "value": {"overlay": True, "overlay_id": "reminder", "content": None}},
 })]) -> ApplicationResult:
-    if data.viewer or data.overlay or data.wait:
-        targets = [tabs[media.target(data.viewer)]] if data.viewer or data.wait else list(tabs.values())
+    display = resolve(data.viewer)
+    if data.wait and not data.viewer:
+        display = displays[viewers[media.target(None)].id]
+    tab = tabs.get(display.client)
+    if not tab and (data.wait or data.trusted or (data.viewer and data.overlay)):
+        raise HTTPException(404, "Viewer unavailable")
+    if tab and data.content is not None and not viewers[tab.client].screen:
+        raise HTTPException(403, "Screen disabled")
+    if data.trusted or data.overlay:
+        targets = [tab] if tab else [tabs[k] for k, v in viewers.items() if v]
         key = (data.overlay_id or "") if data.overlay else None
-        if data.trusted and (not trusted.TRUSTED or not viewers[targets[0].client].trusted):
+        if data.trusted and (not trusted.TRUSTED or not viewers[tab.client].trusted):
             raise HTTPException(403, "Trusted mode disabled")
-        if data.content is not None:
-            if any(key not in t.layers and len(t.layers) - 1 >= MAX_OVERLAYS for t in targets):
-                raise HTTPException(409, "Too many overlays")
-            if (data.viewer or data.wait) and not viewers[targets[0].client].screen:
-                raise HTTPException(403, "Screen disabled")
+        if data.content is not None and any(key not in t.layers and len(t.layers) - 1 >= MAX_OVERLAYS for t in targets):
+            raise HTTPException(409, "Too many overlays")
         duration = data.duration
         if data.overlay and duration is None:
             duration = 0 if data.wait else 10
         files_used = linked_files(data.content)
         for tab in targets:
-            if data.content is not None and viewers[tab.client] and not viewers[tab.client].screen:
+            if data.content is not None and not viewers[tab.client].screen:
                 continue
-            layer = Layer(data.content, trusted=data.trusted, files=files_used, targeted=True)
+            layer = Layer(data.content, trusted=data.trusted, files=files_used)
             if data.wait:
                 layer.result = asyncio.get_running_loop().create_future()
             tab.replace(key, layer, duration)
             if data.wait:
                 return ApplicationResult(result=await tab.wait(key, layer, data.timeout, request))
         return ApplicationResult(ok=True)
-    revision = None
     if data.content is not None:
-        revision = save_revision(SavedScreen(content=data.content, duration=data.duration), publish=True).id
-    activate(revision, data)
+        display.save(SavedScreen(content=data.content, duration=data.duration), publish=True)
+    else:
+        display.select()
+    publish(display)
+    if data.wait:
+        layer = tab.layers[None]
+        layer.result = asyncio.get_running_loop().create_future()
+        return ApplicationResult(result=await tab.wait(None, layer, data.timeout, request))
     return ApplicationResult(ok=True)
-
-
-def linked_files(content: str | None) -> set[str]:
-    return {unquote(path) for path in re.findall(r"""/files/([^/?"'`#<>()\r\n]+)""", content or "")}
-
-
-def activate(revision: int | None, data: ScreenContent) -> None:
-    if persist and revision is not None:
-        # The pointer's timestamp starts the timer, even for an older revision.
-        with tempfile.TemporaryDirectory(dir=history_dir) as folder:
-            temp = Path(folder) / "current"
-            temp.write_text(str(revision))
-            temp.replace(active_file)
-    show(data.content, time.time() + data.duration if data.duration else None, revision)
-
-
-def show(content: str | None, expires_at: float | None = None, revision: int | None = None, *, expiry: bool = False) -> None:
-    global current, current_revision, displayed_files, live_data, page_version, timer
-    if timer:
-        timer.cancel()
-        timer = None
-    if expires_at is not None:
-        remaining = expires_at - time.time()
-        if remaining > 0:
-            timer = asyncio.get_running_loop().call_later(remaining, lambda: show(None, expiry=True))
-        else:
-            content = None
-
-    current = content
-    current_revision = revision if content is not None else None
-    live_data = None
-    page_version += 1
-    for tab in tabs.values():
-        if not expiry or not tab.layers[None].targeted:
-            tab.replace(None, Layer(content))
-    displayed_files = linked_files(current)
-    notify_viewers()
-    notify_history()
-    if persist and content is None:
-        active_file.unlink(missing_ok=True)
 
 
 class FileInfo(BaseModel):
@@ -762,7 +722,7 @@ Filename = Annotated[str, PathParam(description="Stored filename returned by POS
 )
 async def download_file(name: Filename, request: Request, api_key: str | None = Security(api_key_header)) -> FileResponse:
     """Remote viewers can read media linked in the current HTML. Other downloads require the API key."""
-    if not is_local(request) and name not in displayed_files and not any(
+    if not is_local(request) and name not in broadcast.files and not any(
         name in layer.files for tab in tabs.values() for layer in tab.layers.values()
     ):
         await verify_api_key(api_key)

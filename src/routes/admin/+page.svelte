@@ -7,7 +7,24 @@
   import logo from '$lib/open-webui.png';
   import Preview from './Preview.svelte';
 
-  type Screen = { id: number; title: string | null; created_at: string; live: boolean };
+  type Screen = { id: number; title: string | null; created_at: string; live: boolean; inherited?: boolean };
+  type Viewer = { id: string; name: string; online: boolean };
+  let viewers = $state<Viewer[]>([]);
+  let viewer = $state('');
+  let overrides = $state(false);
+  let liveData = $state('null');
+  const scope = $derived(viewer ? '?viewer=' + viewer : '');
+  const active = $derived(viewers.find(v => v.id === viewer));
+  const available = $derived(!viewer || !!active);
+
+  function label(item: Viewer) {
+    const duplicate = viewers.some(v => v.id !== item.id && v.name.toLowerCase() === item.name.toLowerCase());
+    return item.name + (duplicate || item.name === 'All screens' ? ' · ' + item.id.slice(0, 6) : '') + (item.online ? '' : ' · Offline');
+  }
+
+  function canShow(item: Screen) {
+    return !item.live || (!viewer && overrides);
+  }
   const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
   const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
   let key = $state('');
@@ -18,7 +35,7 @@
   let publishing = $state(false);
   let menu = $state<HTMLDivElement>()!;
   let confirmDelete = $state<HTMLDialogElement>()!;
-  let editing = $state<Screen>();
+  let editing = $state<Partial<Screen>>();
   let renaming = $state<number>();
   let title = $state('');
   let titleInput = $state<HTMLInputElement>();
@@ -56,17 +73,35 @@
 
   let stream: EventSource | undefined;
 
+  function selectViewer(id: string) {
+    if (id === viewer) return;
+    stream?.close();
+    viewer = id;
+    screens = [];
+    selected = target = renaming = undefined;
+    ready = false;
+    query = '';
+    drawer = false;
+    signIn();
+  }
+
   function signIn() {
     if (loading) return;
     loading = true;
     error = '';
-    stream = new EventSource('/portal/history/events', {
+    const source = stream = new EventSource('/portal/history/events?admin=true' + (viewer ? '&viewer=' + viewer : ''), {
       fetch: (url, init) => fetch(url, {
         ...init, redirect: 'error', headers: { ...init.headers, 'X-API-Key': key }
       })
     });
-    stream.onmessage = event => {
-      const entries: Screen[] = JSON.parse(event.data);
+    source.onmessage = event => {
+      if (stream !== source) return;
+      const snapshot = JSON.parse(event.data);
+      viewers = snapshot.viewers;
+      overrides = snapshot.overrides;
+      liveData = JSON.stringify(snapshot.data);
+      const entries: Screen[] = snapshot.screens;
+      if (snapshot.inherited) entries.unshift({ ...snapshot.inherited, inherited: true, live: true });
       if (!entries.some(s => s.id === selected)) selected = entries.find(s => s.live)?.id ?? entries[0]?.id;
       if (target) {
         target = entries.find(s => s.id === target?.id);
@@ -79,12 +114,13 @@
       loading = false;
       error = '';
     };
-    stream.onerror = event => {
+    source.onerror = event => {
+      if (stream !== source) return;
       if (event.code === 401 || !screens || stream?.readyState === EventSource.CLOSED) {
         stream?.close();
         screens = null;
         loading = false;
-        key = '';
+        viewer = key = '';
         error = event.code === 401 ? 'Invalid API key' : 'Could not load saved screens';
       } else {
         error = 'Reconnecting…';
@@ -123,7 +159,7 @@
     const value = title.trim();
     if (!value || value === item.title) return;
     try {
-      const response = await fetch('/portal/history/' + item.id, {
+      const response = await fetch('/portal/history/' + item.id + scope, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-API-Key': key },
         body: JSON.stringify({ title: value })
       });
@@ -146,7 +182,7 @@
     if (!target || deleting) return;
     deleting = true;
     try {
-      const response = await fetch('/portal/history/' + target.id, {
+      const response = await fetch('/portal/history/' + target.id + scope, {
         method: 'DELETE', headers: { 'X-API-Key': key }
       });
       if (!response.ok) throw Error();
@@ -160,11 +196,11 @@
   }
 
   async function show(item: Screen) {
-    if (publishing || item.live) return;
+    if (publishing || !canShow(item) || !available) return;
     menu.hidePopover();
     publishing = true;
     try {
-      const response = await fetch('/portal/history/' + item.id, {
+      const response = await fetch('/portal/history/' + item.id + scope, {
         method: 'POST', headers: { 'X-API-Key': key }
       });
       if (!response.ok) throw Error();
@@ -187,7 +223,7 @@
   }
 
   function navigate(event: KeyboardEvent) {
-    if (confirmDelete?.open || editing || renaming) return;
+    if (event.target instanceof HTMLSelectElement || confirmDelete?.open || editing || renaming) return;
     if (menu?.matches(':popover-open')) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -243,7 +279,12 @@
           <input type="search" aria-label="Search screens" placeholder="Search" bind:value={query}
             class="min-w-0 flex-1 bg-transparent text-xs text-base-700 outline-hidden placeholder:text-base-300 dark:text-base-300 dark:placeholder:text-base-700" />
         </label>
-        <h2 class="mt-3 flex h-6 items-center px-2.5 text-xs text-base-500">Saved screens</h2>
+        <div class="mt-3 flex items-center justify-between ps-2.5 pe-1 text-xs text-base-500">
+          <h2>Saved screens</h2>
+          <button class="icon tip end" aria-label="New screen" disabled={loading || !available} onclick={() => editing = {}}>
+            <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/plus.svg)]"></span>
+          </button>
+        </div>
         <div class="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]" bind:this={list}>
           {#each results as item (item.id)}
             {#if renaming === item.id}
@@ -265,10 +306,14 @@
                   {/if}
                   <time class="text-[10px] text-base-500 group-hover:hidden group-focus-within:hidden pointer-coarse:hidden" datetime={item.created_at}>{shortDate(item.created_at)}</time>
                 </button>
+                {#if item.inherited}
+                  <span class="me-2 text-[10px] text-base-500">All screens</span>
+                {:else}
                 <button class="me-1.5 grid size-5 shrink-0 place-items-center rounded-lg hover:text-black dark:hover:text-white more"
                   aria-label={'More options for ' + name(item)} aria-haspopup="menu" onclick={e => openMenu(e.currentTarget, item)}>
                   <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/more-horiz.svg)]"></span>
                 </button>
+                {/if}
               </div>
             {/if}
           {:else}
@@ -286,8 +331,8 @@
     <div bind:this={menu} popover="auto" role="menu" aria-label="Screen options"
       class="fixed inset-auto m-0 w-[166px] rounded-xl border border-base-100 bg-white p-0.5 text-[13px] text-base-800 shadow-lg dark:border-base-800 dark:bg-base-850 dark:text-white">
       {#if target}
-        <button class="option" role="menuitem" onclick={() => target && show(target)} disabled={publishing || target.live}>
-          <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/chromecast.svg)]"></span> {target.live ? 'Live' : 'Set live'}
+        <button class="option" role="menuitem" onclick={() => target && show(target)} disabled={publishing || !canShow(target)}>
+          <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/chromecast.svg)]"></span> {canShow(target) ? (target.live ? 'Show on all' : 'Set live') : 'Live'}
         </button>
         <button class="option" role="menuitem" onclick={() => target && startRename(target)}>
           <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/edit-pencil.svg)]"></span>
@@ -306,7 +351,7 @@
     </div>
 
     {#if editing}
-      <Editor id={editing.id} title={editing.title ?? ''} apiKey={key} {saved} close={() => editing = undefined} />
+      <Editor {scope} id={editing.id} title={editing.title ?? ''} apiKey={key} {saved} close={() => editing = undefined} />
     {/if}
 
     <dialog bind:this={confirmDelete} aria-labelledby="delete-title" onclose={() => trigger?.focus()}
@@ -331,12 +376,24 @@
           <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/sidebar-expand.svg)]"></span>
         </button>
         <h1 class="truncate px-1 text-sm font-normal text-base-900 dark:text-base-100" dir="auto">{screen ? name(screen) : 'Saved screens'}</h1>
+        <label class="relative ml-auto flex h-7 max-w-[55%] shrink-0 items-center gap-1 rounded-lg px-2 text-xs hover:bg-base-50 focus-within:bg-base-50 dark:hover:bg-base-850 dark:focus-within:bg-base-850">
+          <span class="truncate">{active ? label(active) : viewer ? 'Viewer offline' : 'All screens'}</span>
+          <span aria-hidden="true" class="glyph shrink-0 mask-[url(iconoir/icons/nav-arrow-down.svg)]"></span>
+          <select aria-label="Viewer" value={viewer} disabled={loading || publishing || deleting || !!editing}
+            class="absolute inset-0 w-full cursor-pointer opacity-0" onchange={e => selectViewer(e.currentTarget.value)}>
+            <option value="">All screens</option>
+            {#each viewers as item (item.id)}
+              <option value={item.id}>{label(item)}</option>
+            {/each}
+            {#if !available}<option value={viewer} disabled>Viewer offline</option>{/if}
+          </select>
+        </label>
       </header>
       {#if error}<p role="alert" class="px-3.5 text-xs text-base-700 dark:text-base-300">{error}</p>{/if}
       {#if screen}
         <div class="grid min-h-0 flex-1 place-items-center overflow-auto px-3.5 [container-type:size]">
           <div class="w-full min-w-0 max-w-[calc((100cqh-2.5rem)*16/9)]">
-            <Preview id={screen.id} apiKey={key} bind:ready bind:duration />
+            <Preview id={screen.id} scope={screen.inherited ? '' : scope} data={screen.live ? liveData : 'null'} apiKey={key} bind:ready bind:duration />
             <div class="mt-1.5 flex items-center gap-0.5 text-xs text-base-600 dark:text-base-400">
               <time datetime={screen.created_at} class="mr-auto truncate">{date.format(posted)}, {time.format(posted)}{duration ? ' · ' + duration + 's' : ''}</time>
               <button class="icon tip" aria-label="Previous screen" disabled={index === 0} onclick={() => move(-1)}>
@@ -346,8 +403,8 @@
               <button class="icon tip end" aria-label="Next screen" disabled={index === results.length-1} onclick={() => move(1)}>
                 <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/nav-arrow-right.svg)]"></span>
               </button>
-              <button class={['icon tip end ml-1.5', screen.live && 'text-emerald-500! opacity-100!']}
-                aria-label={screen.live ? 'Live' : 'Set live'} onclick={() => show(screen)} disabled={!ready || publishing || screen.live}>
+              <button class={['icon tip end ml-1.5', !canShow(screen) && 'text-emerald-500! opacity-100!']}
+                aria-label={canShow(screen) ? (screen.live ? 'Show on all screens' : 'Set live') : 'Live'} onclick={() => show(screen)} disabled={!ready || publishing || !canShow(screen) || !available}>
                 <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/chromecast.svg)]"></span>
               </button>
             </div>
@@ -361,7 +418,7 @@
               <button class="group w-24 shrink-0 snap-center text-left first:ml-auto last:mr-auto" aria-current={item.id === screen.id ? 'true' : undefined}
                 aria-label={name(item) + (item.live ? ' (live)' : '')} onclick={() => selected = item.id}>
                 <div class="rounded-md ring-base-800 ring-offset-2 ring-offset-white group-aria-current:ring-2 dark:ring-base-100 dark:ring-offset-base-900">
-                  <Preview id={item.id} apiKey={key} thumbnail />
+                  <Preview id={item.id} scope={item.inherited ? '' : scope} data={item.live ? liveData : 'null'} apiKey={key} thumbnail />
                 </div>
                 <span class="mt-1.5 flex items-center gap-1 text-[11px] text-base-500 group-aria-current:text-base-900 dark:group-aria-current:text-base-100">
                   {#if item.live}<span class="size-1.5 shrink-0 rounded-full bg-emerald-500"></span>{/if}
@@ -372,7 +429,15 @@
           </nav>
         {/if}
       {:else}
-        <div class="m-auto text-xs text-base-500">{screens.length ? 'No matching screens' : 'No saved screens yet'}</div>
+        <div class="m-auto text-center text-xs text-base-500">
+          {#if !available}Viewer offline
+          {:else if loading}Loading…
+          {:else if screens.length}No matching screens
+          {:else}
+            <p>No saved screens yet</p>
+            <button class="mt-2 font-medium text-base-800 hover:underline dark:text-base-200" onclick={() => editing = {}}>Create screen</button>
+          {/if}
+        </div>
       {/if}
     </main>
   </div>

@@ -2,9 +2,11 @@
   import mediaFrame from './media.html?raw';
   import portal from '$lib/portal.html?raw';
 
-  let { id, apiKey, draft, thumbnail = false, ready = $bindable(false), duration = $bindable(null) }: {
+  let { id, apiKey, scope = '', data = 'null', draft, thumbnail = false, ready = $bindable(false), duration = $bindable(null) }: {
     id: number;
     apiKey: string;
+    scope?: string;
+    data?: string;
     draft?: string;
     thumbnail?: boolean;
     ready?: boolean;
@@ -43,6 +45,7 @@
     video = false;
     if (thumbnail && !visible) return;
     const edited = draft;
+    const initial = encodeURIComponent(data);
     const headers = { 'X-API-Key': apiKey };
     const controller = new AbortController();
     const { signal } = controller;
@@ -54,7 +57,7 @@
     async function load() {
       let content = edited;
       if (content === undefined) {
-        const response = await fetch('/portal/history/' + revision, { headers, signal });
+        const response = await fetch('/portal/history/' + revision + scope, { headers, signal });
         if (!response.ok) throw Error();
         const page = await response.json();
         if (signal.aborted) return;
@@ -79,7 +82,7 @@
       }
       if (signal.aborted) return;
       files = mediaFiles;
-      html = portal.replace('__DATA__', 'null') + content;
+      html = portal.replace('__DATA__', initial) + content;
       srcdoc = files.size ? mediaFrame : html;
       ready = true;
     }
