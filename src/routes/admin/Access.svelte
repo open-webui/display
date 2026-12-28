@@ -129,8 +129,8 @@
   }
 </script>
 
-<section class="@container flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-8 md:px-5">
-  <div class="sticky top-0 z-10 flex h-10 shrink-0 items-center gap-1 bg-white pb-2 dark:bg-base-900">
+<section class="@container flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-8 md:px-1">
+  <div class="sticky top-0 z-10 flex h-10 shrink-0 items-center gap-1 bg-white pb-2 md:mx-2 md:h-9 md:pb-1 dark:bg-base-900">
     <label class="flex h-full min-w-0 flex-1 items-center gap-2 text-base-400 dark:text-base-500">
       <span class="glyph mask-[url(iconoir/icons/search.svg)]"></span>
       <input type="search" bind:value={search} placeholder="Search" aria-label={'Search ' + page}
@@ -142,12 +142,12 @@
       </button>
     {/if}
     {#if keys}
-      <button class="primary flex items-center gap-1" onclick={() => open('Create key')}>
-        <span class="glyph mask-[url(iconoir/icons/plus.svg)]"></span>Create key
+      <button class="toolbar-action" onclick={() => open('Create key')}>
+        <span aria-hidden="true" class="glyph size-3 mask-[url(iconoir/icons/plus.svg)]"></span>Create key
       </button>
     {/if}
   </div>
-  {#if error && !dialog?.open}<p role="alert" class="my-2 text-xs">{error}</p>{/if}
+  {#if error && !dialog?.open}<p role="alert" class="my-2 text-xs md:mx-2">{error}</p>{/if}
   {#if !keys && access.pending.length}
     <section aria-labelledby="requests-heading" class="mb-4 px-2">
       <h2 id="requests-heading" class="py-1.5 text-xs uppercase text-base-900 dark:text-base-100">Pairing requests</h2>

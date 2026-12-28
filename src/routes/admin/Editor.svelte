@@ -69,7 +69,7 @@
       </button>
     </header>
     <div class="min-h-0 flex-1 overflow-auto rounded-2xl bg-base-50 dark:bg-base-950">
-      <textarea placeholder="Enter HTML…" class="size-full resize-none p-4 font-mono text-xs leading-5 outline-none placeholder:text-base-500" hidden={preview} aria-label="HTML"
+      <textarea placeholder="Enter HTML…" class="size-full resize-none p-4 font-mono text-xs leading-5 md:px-3 outline-none placeholder:text-base-500" hidden={preview} aria-label="HTML"
         spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" disabled={(!!id && !original) || saving} bind:value={draft}
         onkeydown={e => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); void save(); } }}></textarea>
       {#if preview}
