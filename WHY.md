@@ -8,13 +8,17 @@ Any screen with a compatible browser can be a Portal. Open Portal on it, tell yo
 
 If you allow it, the app can use the camera and microphone too. Tomorrow you can ask for something nobody has ever made an app for.
 
+**As AI makes software nearly free to generate, the scarce and valuable thing becomes a place to put it.**
+
 Most devices do what somebody decided years before you bought them. A Portal does whatever you need that day.
 
 ## The screens you already have
 
 They’ve already been built, shipped and paid for. For many people, the marginal hardware cost is **$0**.
 
-Some are already in the right place. The TV faces the couch, and the second monitor sits next to your work. An old phone is useful for a different reason. You can put it anywhere, because you no longer need it in your pocket.
+Your attention costs a lot more. An app you have to remember to open is competing with everything else on your phone. An app on a screen you already look at only needs a glance.
+
+The TV faces the couch, and the second monitor sits next to your work. An old phone can go anywhere, because you no longer need it in your pocket. It can even do the looking for you.
 
 Try a shelf facing your washing machine. The machine is fifteen years old and has no Wi-Fi, but it does have a little red light that goes out when the cycle finishes. Ask your agent to let you know when the laundry’s done.
 
