@@ -16,7 +16,17 @@ That artifact you made in chat? It’s 65 inches now.
 
 ## Try Portal
 
-This command listens on all network interfaces. Use the demo keys only on an isolated network. Otherwise, replace both with your own [API keys](GUIDE.md#server-keys).
+### Paste this into your agent
+
+```text
+Set up Portal for me using https://raw.githubusercontent.com/open-webui/portal/main/SETUP.md
+```
+
+Open the link your agent sends you and reply with the six-digit code. Your screen turns into a live world clock with your local time front and center.
+
+### Set it up yourself
+
+Use these demo keys only on an isolated network. For everyday use, [set your own keys](GUIDE.md#server-keys).
 
 ```sh
 uvx oportal@latest --host 0.0.0.0 --admin-api-key open-sesame --api-key agent-007
@@ -32,7 +42,7 @@ If your agent can make HTTP requests, all it needs is your Portal URL and an age
 
 Try this prompt with the demo key. If your agent runs on another machine, replace `localhost` with the Portal host.
 
-> Put a three-minute tea timer on the Kitchen screen with a big Start button I can tap. Use Portal at http://localhost:8000. The API spec is at `/openapi.json`. Send `agent-007` in the `X-API-Key` header.
+> Turn the Kitchen screen into a world clock. Make the local time and date big enough to read across the room. Below, show the time in New York, London, and Tokyo with a sun or moon for each city. Use Portal at http://localhost:8000. The API spec is at `/openapi.json`. Send `agent-007` in the `X-API-Key` header.
 
 For everyday use, [create a key](GUIDE.md#api-keys) limited to Kitchen and store it in your agent’s environment. Keep the admin key private.
 
