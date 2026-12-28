@@ -52,6 +52,6 @@ Read /openapi.json and send agent-007 in the X-API-Key header.
 
 **[MCP](GUIDE.md#mcp)** is also available by default. In Open WebUI or another MCP client, choose **Streamable HTTP**, append `/mcp` to your Portal URL, and use your agent key as the bearer token.
 
-[Portal guide](GUIDE.md) · [Examples](examples/README.md) · [API keys](GUIDE.md#api-keys) · [Browser API](GUIDE.md#browser-api) · [API reference](http://localhost:8000/docs) · [Upgrading from Display](GUIDE.md#upgrading-from-display) · [Changelog](CHANGELOG.md)
+[Portal guide](GUIDE.md) · [Examples](examples/README.md) · [API keys](GUIDE.md#api-keys) · [Browser API](GUIDE.md#browser-api) · [API reference](http://localhost:8000/docs) · [Changelog](CHANGELOG.md)
 
 [AGPL-3.0-only](LICENSE) © 2026 Open WebUI, Inc.

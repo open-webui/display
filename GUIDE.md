@@ -446,12 +446,3 @@ MAX_UPLOAD_MIB=500
 MAX_MCP_FILE_MIB=2
 ALLOWED_EXTENSIONS=mp4,png,jpg,jpeg,gif,webp,mp3,m4a,wav,ogg,flac,aac
 ```
-
-## Upgrading from Display
-
-The `odisplay` command now runs `oportal`. Both commands use Portal's configuration and API.
-
-- Before starting Portal, rename `display.key` to `portal.key` to keep your key. Rename `DISPLAY_*` variables to `PORTAL_*` and move `config.toml` from the `odisplay` directory to `oportal` under `/etc` or `~/.config`.
-- Keep the same data directory. With Docker, mount your existing volume (for example, `-v display-data:/app/data`) when switching to `ghcr.io/open-webui/portal`.
-- Replace `/display` with `/portal` in requests and `display` with `portal` in MCP tool names, including `get_portal`, `set_portal` and `set_portal_data`.
-- Update saved HTML that uses `display.data` or `display.ondata` to use `portal.data` or `portal.ondata`. Portal leaves stored HTML unchanged.
