@@ -35,6 +35,6 @@ curl --fail "$PORTAL_URL/portal/media" -H "X-API-Key: $PORTAL_KEY" \
   --json '{"viewer":"Kitchen","type":"image"}' -o kitchen.jpg
 ```
 
-[Portal guide](GUIDE.md) · [Browser API](GUIDE.md#browser-api) · [API reference](http://localhost:8000/docs) · [Upgrading from Display](GUIDE.md#upgrading-from-display) · [Changelog](CHANGELOG.md)
+[Portal guide](GUIDE.md) · [API keys](GUIDE.md#api-keys) · [Browser API](GUIDE.md#browser-api) · [API reference](http://localhost:8000/docs) · [Upgrading from Display](GUIDE.md#upgrading-from-display) · [Changelog](CHANGELOG.md)
 
 [AGPL-3.0-only](LICENSE) © 2026 Open WebUI, Inc.

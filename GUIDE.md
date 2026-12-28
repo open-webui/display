@@ -6,7 +6,7 @@ The examples assume `PORTAL_URL` is the server URL and `PORTAL_KEY` is its API k
 
 ## Screens and overlays
 
-Opening Portal makes the browser ready to display screens and overlays, even if an older version saved `screen: false`. Send `{"content":"<h1>Hello, room.</h1>"}` to `POST /portal` or MCP `set_portal`. Add `"duration":10` to clear after ten seconds, or send `{"content":null}` to clear immediately. [Admin](http://localhost:8000/admin) uses the same key to manage saved screens.
+Opening Portal makes the browser ready to display screens and overlays, even if an older version saved `screen: false`. Send `{"content":"<h1>Hello, room.</h1>"}` to `POST /portal` or MCP `set_portal`. Add `"duration":10` to clear after ten seconds, or send `{"content":null}` to clear immediately. Manage saved screens in [Admin](http://localhost:8000/admin) with your [API key](#api-keys).
 
 - `GET /portal` or `get_portal` lists connected viewers, capabilities, active overlay IDs and state. Use `viewer` to inspect one viewer's screen and data.
 - Add `"viewer":"Kitchen"` to target a unique name or use its public ID. Portal remembers each browser by ID, even after a rename. Clearing browser storage gives it a new identity. Duplicate tabs get temporary IDs.
@@ -323,7 +323,24 @@ Run `npm ci && npm run build` with Node 22.12+, then `uv run oportal`.
 
 ## Configuration
 
-Set your own key with `PORTAL_KEY` or `PORTAL_KEY_FILE`. Portal stores screens, live data and history under `PORTAL_DATA/history`. The history limit applies separately to each viewer and the broadcast library. Use `--no-persist` to keep these in memory until the server stops.
+### API keys
+
+By default, one API key grants full access. Set it with `--api-key`, `PORTAL_KEY` or `PORTAL_KEY_FILE`. To separate Admin access, set a different **admin API key** on the server.
+
+```sh
+oportal --api-key "$AGENT_KEY" --admin-api-key "$ADMIN_KEY"
+```
+
+You can also use `PORTAL_ADMIN_API_KEY` (alias `PORTAL_ADMIN_KEY`), `PORTAL_ADMIN_API_KEY_FILE` or `admin_api_key` in TOML. The flag takes precedence over the environment, then TOML. Leave the admin API key unset to keep single-key access.
+
+- The admin API key grants full access, including Admin sign-in, deleting or clearing history, and replacing or deleting files.
+- The regular API key still operates all viewers, uses enabled inputs, reads events, manages screens and data, reads and saves revisions, and uploads new files. History limits still apply to new revisions.
+
+Use the chosen key in `X-API-Key` for HTTP or as the MCP bearer token. The stdio client uses `--api-key` or `PORTAL_KEY`. It never picks up the server’s admin API key automatically. Both keys respect viewer permissions.
+
+### Storage and proxy
+
+Portal stores screens, live data and history under `PORTAL_DATA/history`. The history limit applies separately to each viewer and the broadcast library. Use `--no-persist` to keep these in memory until the server stops.
 
 If CORS blocks a public HTTPS feed, use `fetch('/proxy?url=' + encodeURIComponent(url))`. Restrict hosts with a comma-separated list or disable the proxy with `PORTAL_PROXY_ALLOWED_HOSTS=''`. Anyone who can reach Portal can read responses fetched with `PORTAL_PROXY_HEADERS`.
 
