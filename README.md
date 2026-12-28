@@ -1,8 +1,8 @@
 # Portal
 
-Portal turns any browser into a screen, camera, and mic for your agents.
+**Portal turns any browser into a physical interface for AI agents.**
 
-It gives them a way to interact with the physical world.
+Most rooms already have a phone, tablet, laptop, or TV that can run Portal. No dedicated hardware or native app required.
 
 ## Run
 
