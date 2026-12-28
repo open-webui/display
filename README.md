@@ -59,9 +59,13 @@ The Portal tab should now show **Hello, Kitchen!** Omit `viewer` to reach every 
 
 Choose **Viewer settings → Enter fullscreen** or [install Portal on Android](GUIDE.md#fullscreen-and-installation) to launch fullscreen.
 
+**Want the screen to stay awake?** You can [change the device’s sleep settings](GUIDE.md#keep-the-screen-awake) even on the HTTP demo. On `localhost` or [HTTPS](GUIDE.md#https-on-another-device), Portal automatically asks the browser to keep the screen awake while the tab is visible.
+
 ## Camera and microphone
 
-**Both are off by default and require [HTTPS or localhost](GUIDE.md#viewer-pairing).** In **Viewer settings**, enable the camera and save. Agents with access to Kitchen can now use it while the tab is visible.
+Both are off by default and require HTTPS or `localhost`. For HTTPS on another device, try [Tailscale Serve or a named Cloudflare Tunnel](GUIDE.md#https-on-another-device).
+
+In **Viewer settings**, enable the camera and save. Agents with access to Kitchen can now use it while the tab is visible. Replace the demo key and viewer name below if you changed them.
 
 ```sh
 curl --fail http://localhost:8000/portal/media -H "X-API-Key: agent-007" \

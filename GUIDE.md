@@ -12,9 +12,34 @@ Open Portal on the device. In [Admin → Viewers](http://localhost:8000/admin), 
 - In **Viewer settings**, edit **Viewer name** and choose **Save**. A paired browser can rename only itself. In **Admin → Viewers**, choose **⋯ → Rename**, enter the new name and select **Save**. Press Escape to cancel.
 - The name updates across connected tabs and Admin. Saved screens and API key assignments stay with the viewer ID. **Unpair** disconnects the browser and removes it from all keys. Its saved library stays in Admin.
 - Upgrading from 0.3 requires one approval per browser. Keep its site data and the server’s history directory to restore the old library when prompted.
-- On a trusted network, open `http://<server-ip>:8000` to pair and display content. HTTP sends viewer cookies and content in cleartext. Use HTTPS on shared networks and for camera or microphone access outside localhost. Switching from HTTP to HTTPS requires pairing again.
+- On a trusted network, open `http://<server-ip>:8000` to pair and display content. HTTP sends viewer cookies and content in cleartext. Use [HTTPS](#https-on-another-device) on shared networks. Outside localhost, HTTPS enables the browser’s [screen wake lock](#keep-the-screen-awake), camera and microphone APIs. Switching from HTTP to HTTPS requires pairing again.
 - Behind a TLS proxy, preserve `Host`, set `X-Forwarded-Proto: https` and set `PORTAL_FORWARDED_ALLOW_IPS` to the trusted proxy IP addresses. Use a dedicated hostname for Portal.
 - For an isolated kiosk network, `PORTAL_REQUIRE_APPROVAL=false` enables open viewing and stores viewer names locally. Anyone who can reach the server can then receive broadcasts and linked media. Scoped keys alone cannot protect open viewers.
+
+## Keep the screen awake
+
+For a dedicated display, you can keep the screen on from the device itself, even over HTTP. These settings apply to all apps.
+
+- **iPhone or iPad** — Open [Settings → Display & Brightness → Auto-Lock](https://support.apple.com/guide/iphone/iph7117338a8/ios) and choose **Never** if available.
+- **Android** — For a plugged-in display, enable [Developer options → Stay awake](https://developer.android.com/studio/debug/dev-options). On battery, search Settings for **Screen timeout** and choose a longer interval.
+
+On `localhost` or HTTPS, Portal automatically requests a [screen wake lock](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API) while the tab is visible, even on the standby clock. Fullscreen is optional. Low battery or power-saving mode may override the request.
+
+## HTTPS on another device
+
+Use HTTPS for automatic wake lock, camera or microphone access on another device. Set it up before pairing to avoid pairing twice.
+
+Run the proxy and Portal on the same computer. Stop the demo first. In the same folder, set `PORTAL_ADMIN_API_KEY` and `PORTAL_API_KEY` to [two different private keys](#server-keys). Adjust port `8000` throughout if needed.
+
+```sh
+PORTAL_FORWARDED_ALLOW_IPS=127.0.0.1 uvx oportal@latest --host 127.0.0.1 --port 8000 \
+  --admin-api-key "$PORTAL_ADMIN_API_KEY" --api-key "$PORTAL_API_KEY"
+```
+
+- **Both devices use Tailscale?** Run `tailscale serve 8000` in a second terminal. Open the HTTPS link it prints on your other device. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) keeps the link private to your Tailscale network.
+- **Want a browser-only link?** Protect a dedicated hostname with [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/choose-application-type/), then route it through a [named Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/) to `http://127.0.0.1:8000`. Keep the original Host header. [Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) lack the server-sent events Portal uses for live updates.
+
+Open the HTTPS link and [pair the browser](#viewer-pairing). If `Kitchen` is already taken, choose a new name and use it in your requests. Local agents can keep using `http://localhost:8000` with the new agent key.
 
 ## Fullscreen and installation
 
