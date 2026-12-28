@@ -6,7 +6,7 @@ Most rooms already have a phone, tablet, laptop, or TV that can run Portal. No d
 
 Finally, a job for that old tablet in your drawer. We have JARVIS at home.
 
-Connect Portal to [Open WebUI via MCP](GUIDE.md#mcp) and ask.
+Your agent writes HTML on the fly. Portal puts it on the screen you choose. A tap can send your answer back to the agent.
 
 > Show my morning briefing in the kitchen.<br>
 > Put live departures by the front door.<br>
@@ -28,11 +28,19 @@ uvx oportal@latest --host 0.0.0.0 --admin-api-key open-sesame --api-key agent-00
 2. On the computer, open [Admin](http://localhost:8000/admin) in a new tab and sign in with `open-sesame`.
 3. Under **Viewers**, find the matching code, name the browser `Kitchen` and click **Approve**.
 
-**MCP is on by default.** In Open WebUI, choose **Streamable HTTP**, enter `http://localhost:8000/mcp` and use `agent-007` as the bearer token. If Open WebUI runs elsewhere, replace `localhost` with the Portal host.
+### Ask your agent
 
-For [stdio clients](GUIDE.md#stdio), use `oportal mcp`. To disable MCP on the server, use `oportal --no-mcp`.
+If your agent can make HTTP requests, all it needs is your Portal URL and an agent API key. **No MCP setup required.**
 
-Or send a message to Kitchen over REST.
+Try this prompt with the demo key. If your agent runs on another machine, replace `localhost` with the Portal host.
+
+> Put a three-minute tea timer on the Kitchen screen with a big Start button I can tap. Use Portal at http://localhost:8000. The API spec is at `/openapi.json`. Send `agent-007` in the `X-API-Key` header.
+
+For everyday use, [create a key](GUIDE.md#api-keys) limited to Kitchen and store it in your agent’s environment. Keep the admin key private.
+
+**Prefer [MCP](GUIDE.md#mcp)?** It’s on by default. In Open WebUI or another compatible client, add `http://localhost:8000/mcp` as a Streamable HTTP server with your agent key as the bearer token.
+
+### Try it with curl
 
 ```sh
 curl http://localhost:8000/portal -H "X-API-Key: agent-007" \
