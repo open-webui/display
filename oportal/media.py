@@ -56,6 +56,7 @@ class Capture:
     request: MediaRequest
     result: asyncio.Future[tuple[bytes, str]]
     token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
+    owner: str | None = None
     claimed: bool = False
 
     def fail(self, status: int, detail: str) -> None:
@@ -69,12 +70,14 @@ class ViewerMedia:
         self.viewers: dict[str, Viewer | None] = {}
         self.pending: dict[str, Capture] = {}
 
-    def report(self, client: str, report: ViewerReport, identity: str | None = None) -> Viewer:
+    def report(self, client: str, report: ViewerReport, identity: str | None = None, paired_id: str | None = None) -> Viewer:
         if client not in self.viewers:
             raise HTTPException(404, "Viewer disconnected")
         previous = self.viewers[client]
         public_id = previous.id if previous else secrets.token_hex(8)
-        if identity and not previous:
+        if paired_id:
+            public_id = paired_id
+        elif identity and not previous:
             stable = hashlib.sha256(identity.encode()).hexdigest()[:24]
             # Duplicated tabs share local preferences but must remain separately targetable.
             if not any(v and v.id == stable for v in self.viewers.values()):
@@ -92,8 +95,10 @@ class ViewerMedia:
         if job := self.pending.get(client):
             job.fail(404, "Viewer disconnected")
 
-    def target(self, name: str | None, request: MediaRequest | None = None) -> str:
-        candidates = {k: v for k, v in self.viewers.items() if v}
+    def target(self, name: str | None, request: MediaRequest | None = None, allowed: frozenset[str] | None = None) -> str:
+        # One physical browser may have multiple tabs. Use its latest active connection.
+        latest = {v.id: (k, v) for k, v in self.viewers.items() if v and (allowed is None or v.id in allowed)}
+        candidates = dict(latest.values())
         if name:
             target = name.strip().casefold()
             by_id = {k: v for k, v in candidates.items() if target == v.id}
@@ -111,13 +116,12 @@ class ViewerMedia:
             raise HTTPException(*ERRORS["denied"])
         return client
 
-    async def capture(self, request: MediaRequest, caller: Request | None = None) -> tuple[bytes, str]:
-        client = self.target(request.viewer, request)
+    async def capture(self, request: MediaRequest, client: str, owner: str | None, caller: Request | None = None) -> tuple[bytes, str]:
         if client in self.pending:
             raise HTTPException(*ERRORS["busy"])
         if len(self.pending) >= 4:
             raise HTTPException(429, "Too many simultaneous captures")
-        job = Capture(request, asyncio.get_running_loop().create_future())
+        job = Capture(request, asyncio.get_running_loop().create_future(), owner=owner)
         self.pending[client] = job
         self.notify()
         duration = 0 if request.type == "image" else request.duration or 5

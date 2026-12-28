@@ -52,14 +52,24 @@
 </script>
 
 <dialog bind:this={dialog} aria-label="Edit HTML" oncancel={event => { if (saving) event.preventDefault(); }} onclose={close}
-  class="m-auto w-[56rem] max-w-[calc(100vw-1rem)] rounded-2xl border border-base-100 bg-white text-base-900 shadow-xl backdrop:bg-black/50 dark:border-base-850 dark:bg-base-900 dark:text-base-100">
-  <div class="flex h-[min(80dvh,46rem)] flex-col px-4 pt-3 pb-4">
-    <header class="mb-2 flex items-center gap-2">
-      <h2 class="shrink-0 text-sm font-medium">{id ? 'Edit HTML' : 'New screen'}</h2>
-      <span class="truncate text-xs text-base-500">{title}</span>
+  class="panel w-[56rem]">
+  <div class="flex h-[min(80dvh,46rem)] flex-col">
+    <header class="mb-3 flex items-center gap-2">
+      <h2 class="min-w-0 flex-1 truncate text-[13px]" title={title}>{id ? title || 'Edit HTML' : 'New screen'}</h2>
+      <div class="flex items-center gap-px rounded-lg bg-base-50 p-0.5 dark:bg-base-950">
+        <button class="mode" aria-pressed={!preview} onclick={() => preview = false}>
+          <span class="glyph mask-[url(iconoir/icons/code.svg)]"></span>HTML
+        </button>
+        <button class="mode" aria-pressed={preview} disabled={!draft.trim()} onclick={() => preview = true}>
+          <span class="glyph mask-[url(iconoir/icons/eye.svg)]"></span>Preview
+        </button>
+      </div>
+      <button class="icon" aria-label="Close editor" disabled={saving} onclick={close}>
+        <span class="glyph size-4 mask-[url(iconoir/icons/xmark.svg)]"></span>
+      </button>
     </header>
-    <div class="min-h-0 flex-1 overflow-auto rounded-2xl border border-base-100/80 bg-base-50/60 dark:border-base-850 dark:bg-base-950/40">
-      <textarea class="size-full resize-none p-3 font-mono text-xs leading-5 outline-none" hidden={preview} aria-label="HTML"
+    <div class="min-h-0 flex-1 overflow-auto rounded-2xl bg-base-50 dark:bg-base-950">
+      <textarea placeholder="Enter HTML…" class="size-full resize-none p-4 font-mono text-xs leading-5 outline-none placeholder:text-base-500" hidden={preview} aria-label="HTML"
         spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" disabled={(!!id && !original) || saving} bind:value={draft}
         onkeydown={e => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); void save(); } }}></textarea>
       {#if preview}
@@ -67,12 +77,9 @@
       {/if}
     </div>
     {#if error}<p class="mt-2 text-xs" role="alert">{error}</p>{/if}
-    <footer class="mt-3 flex items-center gap-3 text-xs">
-      <button class="mr-auto text-base-600 hover:underline dark:text-base-400" disabled={!draft.trim()} onclick={() => preview = !preview}>
-        {preview ? 'HTML' : 'Preview'}
-      </button>
-      <button class="text-base-600 hover:underline dark:text-base-400" disabled={saving} onclick={close}>Cancel</button>
-      <button class="h-7 rounded-lg bg-base-900 px-2.5 text-white hover:bg-black dark:bg-base-100 dark:text-base-900 dark:hover:bg-white"
+    <footer class="mt-3 flex items-center justify-end gap-1.5 text-xs">
+      <button class="secondary" disabled={saving} onclick={close}>Cancel</button>
+      <button class="primary"
         disabled={!changed || saving} onclick={save}>{saving ? 'Saving…' : id ? 'Save new version' : 'Save'}</button>
     </footer>
   </div>

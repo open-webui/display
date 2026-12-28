@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Family dashboard</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --ink: #f6f7fb;
+        --muted: #b1b5bd;
+        --accent: #9ac9ff;
+        --gap: clamp(20px, 5vw, 110px);
+      }
+      body {
+        margin: 0;
+        background: #090a0e;
+        color: var(--ink);
+        font:
+          500 clamp(18px, 2.05vw, 44px)/1.27 -apple-system,
+          BlinkMacSystemFont,
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+        letter-spacing: -0.027em;
+      }
+      main {
+        min-height: 100svh;
+        display: flex;
+        flex-direction: column;
+        isolation: isolate;
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 20px;
+        position: absolute;
+        inset: 0 0 auto;
+        padding: clamp(22px, 5vh, 72px) var(--gap) 0;
+        z-index: 2;
+        pointer-events: none;
+        text-shadow: 0 2px 24px #0008;
+      }
+      h1,
+      h2,
+      p,
+      figure {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(32px, 4.75vw, 114px);
+        line-height: 1.05;
+        letter-spacing: -0.052em;
+        font-weight: 600;
+      }
+      time {
+        font-size: clamp(22px, 2.9vw, 76px);
+        letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums;
+      }
+      figure {
+        height: 49svh;
+        min-height: 220px;
+        position: relative;
+        overflow: hidden;
+      }
+      figure canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      section {
+        padding: 0 var(--gap) 3vh;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--gap);
+        align-items: start;
+      }
+      section > * {
+        min-width: 0;
+      }
+      h2,
+      small,
+      footer,
+      label {
+        font-size: clamp(15px, 1.78vw, 38px);
+        color: var(--muted);
+        letter-spacing: -0.016em;
+        font-weight: 550;
+      }
+      h2 {
+        margin-bottom: clamp(12px, 2.5vh, 36px);
+      }
+      p,
+      output {
+        display: block;
+        overflow-wrap: anywhere;
+      }
+      strong,
+      .large {
+        font-size: clamp(32px, 3.45vw, 82px);
+        font-weight: 570;
+        line-height: 1.07;
+        letter-spacing: -0.04em;
+      }
+      small {
+        display: block;
+        margin-top: 0.6em;
+        line-height: 1.4;
+        font-weight: 450;
+      }
+      footer {
+        margin-top: auto;
+        padding: 2vh var(--gap) 4vh;
+        font-size: clamp(14px, 1.51vw, 30px);
+        font-weight: 450;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 0.5em;
+        flex-wrap: wrap;
+        margin-top: 1em;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        letter-spacing: inherit;
+        color: inherit;
+        border: 0;
+        min-width: 0;
+        max-width: 100%;
+        background: #ffffff12;
+        font-size: clamp(16px, 1.56vw, 34px);
+        border-radius: 0.8em;
+        padding: 0.64em 1.1em;
+      }
+      button {
+        cursor: pointer;
+        display: inline-flex;
+        min-height: 44px;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45em;
+        border-radius: 999px;
+        font-weight: 550;
+        transition:
+          background 0.2s,
+          transform 0.15s;
+      }
+      button:hover {
+        background: #ffffff24;
+      }
+      button:active {
+        transform: scale(0.97);
+      }
+      button.primary {
+        background: var(--ink);
+        color: #0d1017;
+      }
+      button.primary:hover {
+        background: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      input,
+      textarea {
+        width: 100%;
+        margin-top: 0.35em;
+      }
+      input::placeholder,
+      textarea::placeholder {
+        color: #9a9ca5;
+      }
+      input[type='range'],
+      input[type='checkbox'] {
+        accent-color: var(--accent);
+      }
+      input[type='checkbox'] {
+        width: 1.2em;
+        height: 1.2em;
+        margin: 0 0.6em 0 0;
+        vertical-align: middle;
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 4px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 660px) {
+        h1 {
+          font-size: clamp(24px, 8vw, 32px);
+        }
+        header {
+          padding-top: 24px;
+          gap: 12px;
+        }
+        figure {
+          height: 36svh;
+          min-height: 230px;
+        }
+        section {
+          grid-template-columns: 1fr;
+          gap: 26px;
+        }
+        h2 {
+          margin-bottom: 10px;
+        }
+        footer {
+          padding-bottom: 24px;
+        }
+      }
+      #week {
+        position: absolute;
+        inset: 38% var(--gap) 10%;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      #week button {
+        flex-direction: column;
+        color: var(--muted);
+        padding: 0;
+        width: 13.4%;
+        background: none;
+        font-weight: 500;
+      }
+      #week span {
+        font-size: clamp(23px, 4.5vw, 88px);
+        color: white;
+        letter-spacing: -0.06em;
+        padding: 0.2em;
+        border-radius: 1em;
+        min-width: 1.65em;
+      }
+      #week [aria-pressed='true'] span {
+        background: #edf1ff;
+        color: #111319;
+      }
+      #items label,
+      #events p {
+        display: block;
+        margin-bottom: 0.52em;
+        color: white;
+        font: inherit;
+        white-space: pre-wrap;
+      }
+      #items label:has(:checked) {
+        text-decoration: line-through;
+        color: var(--muted);
+      }
+      form input {
+        flex: 1;
+        margin: 0;
+      }
+
+      figure {
+        background: radial-gradient(ellipse at 50% 47%, #202734 0%, #10141d 50%, #090a0e 87%);
+      }
+
+      figure::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          linear-gradient(180deg, #090a0e40, transparent 38%, transparent 62%, #090a0e),
+          radial-gradient(ellipse 58% 101% at 53% 50%, transparent 26%, #090a0e75 76%, #090a0ef5 100%);
+      }
+
+      #week {
+        z-index: 1;
+      }
+      @media (max-width: 660px) {
+        figure::after {
+          background: linear-gradient(#090a0eae, transparent 36%, transparent 68%, #090a0e);
+        }
+      }
+      #week {
+        inset: auto var(--gap) 6%;
+      }
+      #week span {
+        font-size: clamp(22px, 2.7vw, 48px);
+      }
+      #week button {
+        font-size: clamp(13px, 1.2vw, 24px);
+      }
+
+      @media (orientation: portrait) and (min-width: 661px) {
+        body {
+          font-size: clamp(21px, 2.8vw, 44px);
+        }
+        h1 {
+          font-size: 6.2vw;
+        }
+        time {
+          font-size: 3.7vw;
+        }
+        header {
+          padding-top: 5vw;
+        }
+        h2,
+        small,
+        label,
+        footer {
+          font-size: clamp(18px, 2.35vw, 38px);
+        }
+        .large,
+        strong {
+          font-size: 4.7vw;
+        }
+        button,
+        input,
+        select,
+        textarea {
+          font-size: clamp(18px, 2.25vw, 36px);
+        }
+
+        figure {
+          height: 30svh;
+        }
+        section {
+          grid-template-columns: 1fr;
+          gap: 4svh;
+        }
+        h2 {
+          margin-bottom: 1.4svh;
+        }
+        .actions {
+          margin-top: 0.65em;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Home</h1>
+        <time id="clock"></time>
+      </header>
+      <figure>
+        <canvas id="visual" aria-hidden="true"></canvas>
+        <nav id="week"></nav>
+      </figure>
+      <section>
+        <div>
+          <h2 id="day"></h2>
+          <div id="events"></div>
+        </div>
+        <div>
+          <h2>Shopping</h2>
+          <div id="items"></div>
+          <form class="actions">
+            <input id="add" aria-label="New item" placeholder="Add an item" required maxlength="60" />
+            <button aria-label="Add">Add</button>
+          </form>
+        </div>
+      </section>
+      <footer role="status" id="status"></footer>
+    </main>
+    <script type="application/json" id="input">
+      {}
+    </script>
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      const initial = JSON.parse($('input').textContent);
+      const api = window.portal;
+      const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      function tick() {
+        $('clock').textContent = now();
+      }
+      tick();
+      setInterval(tick, 1000);
+      function note(message) {
+        $('status').textContent = message;
+      }
+      async function publish(value) {
+        if (!api) return;
+        try {
+          await api.updateState({ pickedUp: value });
+        } catch (error) {
+          note(error.message);
+        }
+      }
+
+      let current,
+        selected = 0,
+        items = [];
+      function report() {
+        publish(items.filter((row) => row.done).map((row) => row.name));
+      }
+      function list() {
+        $('items').replaceChildren();
+        for (const item of items) {
+          const label = document.createElement('label'),
+            box = document.createElement('input');
+          box.type = 'checkbox';
+          box.checked = item.done;
+          box.onchange = () => {
+            item.done = box.checked;
+            report();
+          };
+          label.append(box, item.name);
+          $('items').append(label);
+        }
+      }
+      function select(index) {
+        selected = index;
+        const date = new Date();
+        date.setDate(date.getDate() + index);
+        $('day').textContent = date.toLocaleDateString('en-US', {
+          weekday: 'long',
+          month: 'long',
+          day: 'numeric',
+        });
+        $('events').replaceChildren();
+        for (const entry of current.week[index] ?? ['No plans']) {
+          const p = document.createElement('p');
+          p.textContent = entry;
+          $('events').append(p);
+        }
+        Array.from($('week').children).forEach((b, i) => b.setAttribute('aria-pressed', i === index));
+      }
+      for (let i = 0; i < 7; i++) {
+        const date = new Date();
+        date.setDate(date.getDate() + i);
+        const b = document.createElement('button'),
+          num = document.createElement('span');
+        b.textContent = date.toLocaleDateString('en-US', { weekday: 'short' });
+        num.textContent = date.getDate();
+        b.append(num);
+        b.onclick = () => select(i);
+        $('week').append(b);
+      }
+      function render(d) {
+        current = {
+          week: [
+            ['08:30    School drop-off', '16:00    Piano lesson', '18:30    Dinner at home'],
+            ['10:00    Farmers market'],
+            ['15:30    Swimming'],
+          ],
+          shopping: ['Oat milk', 'Blueberries', 'Coffee'],
+          reminder: 'Remember the library books tomorrow.',
+          ...d,
+        };
+        items = current.shopping.map((name) => ({ name, done: false }));
+        select(selected);
+        list();
+        note(current.reminder);
+      }
+      function submitForm() {
+        if ($('add').value.trim()) items.push({ name: $('add').value.trim(), done: false });
+        $('add').value = '';
+        list();
+        publish(items.filter((x) => x.done).map((x) => x.name));
+      }
+      render(initial);
+      if (api) api.ondata = render;
+
+      const form = document.querySelector('form');
+      const send = form.querySelector('button:not([type])');
+      send.type = 'button';
+      send.onclick = () => {
+        if (form.reportValidity()) submitForm();
+      };
+      form.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing && e.target instanceof HTMLInputElement) {
+          e.preventDefault();
+          send.click();
+        }
+      });
+
+      const canvas = $('visual'),
+        ctx = canvas.getContext('2d');
+      let seed;
+      function random() {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      }
+      function gradient(x, y, endX, endY, ...colors) {
+        const g = ctx.createLinearGradient(x, y, endX, endY);
+        colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+        return g;
+      }
+      function area(points, color) {
+        ctx.beginPath();
+        for (const [x, y] of points) ctx.lineTo(x, y);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function line(points, color, width = 1) {
+        ctx.beginPath();
+        for (const [x, y] of points) ctx.lineTo(x, y);
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.stroke();
+      }
+      function oval(x, y, rx, ry, color, rotation = 0) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, rotation, 0, 2 * Math.PI);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function glow(x, y, r, color) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, color);
+        g.addColorStop(1, 'transparent');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+      function project(x, y, z = 0) {
+        return [(x - y) * 0.91, (x + y) * 0.41 - z];
+      }
+      function panel(x, y, z, width, depth, paint) {
+        area(
+          [
+            project(x, y, z),
+            project(x + width, y, z),
+            project(x + width, y + depth, z),
+            project(x, y + depth, z),
+          ],
+          paint,
+        );
+      }
+      function block(x, y, z, width, depth, height, light = 95, tint = 0) {
+        const gray = (n) => 'rgb(' + n + ',' + (n + 4) + ',' + (n + 12) + ')';
+        const right = project(x + width, y, z),
+          front = project(x + width, y + depth, z),
+          left = project(x, y + depth, z);
+        const lift = ([x, y]) => [x, y - height];
+        const shade = (a, b) =>
+          gradient(
+            front[0],
+            front[1] - height,
+            front[0],
+            front[1] + 4,
+            gray(Math.round(light * a)),
+            gray(Math.round(light * b)),
+          );
+        area([left, front, lift(front), lift(left)], shade(0.5, 0.26));
+        area([right, front, lift(front), lift(right)], shade(0.78, 0.38));
+        panel(
+          x,
+          y,
+          z + height,
+          width,
+          depth,
+          tint || gradient(left[0], left[1], right[0], right[1], gray(Math.round(light * 0.73)), gray(light)),
+        );
+        line([lift(left), lift(front), lift(right)], '#ffffff27', 0.55);
+      }
+
+      function tree(x, y, height) {
+        const [u, v] = project(x, y);
+        oval(u - 5, v, 17, 6, '#0003');
+        line(
+          [
+            [u, v],
+            [u, v - height],
+          ],
+          '#414841',
+          2,
+        );
+        for (let i = 0; i < 60; i++) {
+          const a = random() * Math.PI * 2;
+          const radius = Math.sqrt(random()) * 15;
+          const dx = Math.sin(a) * radius,
+            dy = Math.cos(a) * radius;
+          oval(u + dx, v - height + dy, 6, 5, dx - dy > 8 ? '#46605b' : dx - dy > 0 ? '#304844' : '#243632');
+        }
+      }
+      function paint() {
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight;
+        if (!w || !h) return;
+        const ratio = Math.min(devicePixelRatio, 2);
+        if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+          canvas.width = Math.round(w * ratio);
+          canvas.height = Math.round(h * ratio);
+        }
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        ctx.save();
+        const scale = Math.min(h / 300, w / 530);
+        ctx.translate(w * 0.5, h * (w < 660 ? 0.59 : 0.54));
+        ctx.scale(scale, scale);
+        seed = 349;
+
+        ctx.translate(55, 2);
+        ctx.scale(0.73, 0.73);
+
+        // Thin roads and lit windows give the selected house a sense of scale.
+        for (let x = -8; x <= 8; x++)
+          for (let y = -8; y <= 8; y++) {
+            const u = x * 108 - 48,
+              v = y * 105 - 48;
+            if (Math.abs(x) < 2 && Math.abs(y) < 2) continue;
+            panel(u, v, 0, 95, 92, '#242936');
+            const height = 12 + Math.round(random() * 6) * 7;
+            block(u + 6, v + 5, 0, 80, 53, height, 53);
+            block(u + 8, v + 56, 0, 39, 29, height - 6, 48);
+            for (let j = 0; j < 4; j++)
+              block(u + 11 + random() * 57, v + 8 + random() * 34, height, 10, 6, 4, 72);
+            for (let row = 7; row < height; row += 9)
+              for (let k = 0; k < 5; k++) {
+                const [wx, wy] = project(u + 87, v + 8 + k * 10, row);
+                ctx.fillStyle = random() < 0.08 ? '#ffe6ac75' : '#0c142280';
+                ctx.fillRect(wx, wy, 3, 2);
+              }
+          }
+        for (const side of [-1, 1]) {
+          const p = side * 159;
+          line([project(p, -740), project(p, 740)], '#60687d55', 1.3);
+          line([project(-740, p), project(740, p)], '#60687d55', 1.3);
+        }
+        panel(-140, -136, 1, 280, 272, '#303d3c');
+        for (let j = 0; j < 4; j++) tree(-116, j * 42 - 51, 25 + random() * 16);
+        block(-102, -83, 1, 201, 150, 62, 123);
+        for (let j = 0; j < 2; j++)
+          for (let k = 0; k < 6; k++) {
+            block(-96 + k * 32, 67, 10 + j * 26, 19, 1, 19, 45);
+            const [u, v] = project(-94 + k * 32, 69, 11 + j * 26);
+            const lit = random() > 0.6;
+            for (let col = 0; col < 2; col++)
+              for (let pane = 0; pane < 2; pane++) {
+                ctx.fillStyle = lit ? '#f1cd8d' : '#768797';
+                ctx.fillRect(u + col * 7, v + col * 3 - pane * 8 - 6, 5.8, 6.8);
+              }
+            if (lit) glow(u + 6, v - 6, 28, '#ffd07835');
+          }
+        block(-21, 68, 1, 42, 19, 41, 86);
+        panel(-19, 85, 2, 38, 61, '#949699');
+        block(-109, -89, 62, 216, 164, 6, 142);
+        block(-76, -83, 69, 165, 90, 41, 123);
+        block(-81, -87, 110, 175, 98, 6, 168);
+        for (let j = 0; j < 4; j++) block(-68 + j * 39, 8, 76, 31, 1, 24, 55);
+        for (let j = 0; j < 8; j++) block(98, -76 + j * 17, 8, 2, 12, 41, 52);
+        for (let j = 0; j < 8; j++) panel(-56 + j * 16, -65, 117, 14, 51, '#475667');
+        for (let j = 0; j < 6; j++) tree(128, j * 40 - 109, 21 + random() * 12);
+        for (let j = 0; j < 4; j++) tree(34 + j * 28, 105, 18 + random() * 9);
+        line(
+          [
+            project(0, 87, 24),
+            project(0, 87, 2),
+            project(0, 158, 2),
+            project(-158, 158, 2),
+            project(-158, 700, 2),
+          ],
+          '#f5cb85',
+          1.4,
+        );
+        const [x, y] = project(0, 87, 24);
+        glow(x, y, 55, '#ffd6818a');
+        oval(x, y, 5, 5, '#ffe6ac');
+
+        ctx.restore();
+      }
+      new ResizeObserver(paint).observe(canvas);
+    </script>
+  </body>
+</html>

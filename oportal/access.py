@@ -1,0 +1,399 @@
+"""Device pairing and server-side API key assignments. Secrets never enter admin snapshots."""
+
+import hashlib
+import os
+import re
+import secrets
+import tempfile
+import time
+from collections import deque
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, Security
+from fastapi.security import APIKeyHeader
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+
+ROOT = Path(os.getenv("PORTAL_DATA", "data")) / "access"
+REQUIRED = os.getenv("PORTAL_REQUIRE_APPROVAL", "true").lower() not in {"0", "false", "off", "no"}
+API_KEY = os.getenv("PORTAL_API_KEY", "").encode()
+ADMIN_KEY = os.getenv("PORTAL_ADMIN_API_KEY")
+if not API_KEY and ADMIN_KEY is None:
+    raise RuntimeError("Set PORTAL_API_KEY or PORTAL_ADMIN_API_KEY")
+if API_KEY and not API_KEY.strip():
+    raise RuntimeError("PORTAL_API_KEY must not be blank")
+if ADMIN_KEY is not None and (not ADMIN_KEY.strip() or ADMIN_KEY.encode() == API_KEY):
+    raise RuntimeError("The admin API key must be non-empty and distinct from the API key")
+ADMIN = ADMIN_KEY.encode() if ADMIN_KEY else API_KEY
+
+header = APIKeyHeader(name="X-API-Key", auto_error=False)
+Name = Annotated[str, Field(min_length=1, max_length=64, pattern=r"\S")]
+
+
+def digest(secret: str) -> str:
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+class Label(BaseModel, extra="forbid", str_strip_whitespace=True):
+    name: Name
+
+
+class ViewerRename(Label):
+    action: Literal["rename"]
+
+
+class PairRequest(BaseModel, extra="forbid"):
+    identity: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
+    name: str = Field("", max_length=64)
+
+
+class Approval(Label):
+    id: str
+
+
+class Device(Label):
+    id: str
+    credential_hash: str
+    browser: str
+    paired_at: AwareDatetime
+    last_seen: AwareDatetime
+
+
+class Pending(Device):
+    code: str
+    ip: str
+    previous: bool
+
+
+class KeySettings(Label):
+    viewers: set[str]
+    expires_at: AwareDatetime | None = None
+
+
+class KeyEdit(BaseModel, extra="forbid", str_strip_whitespace=True):
+    name: Name | None = None
+    viewers: set[str] | None = None
+    expires_at: AwareDatetime | None = None
+
+    @field_validator("name", "viewers")
+    @classmethod
+    def reject_null(cls, value):
+        if value is None:
+            raise ValueError("Cannot be null")
+        return value
+
+
+class Key(KeySettings):
+    id: str
+    hash: str
+    created_at: AwareDatetime
+    version: int = Field(default_factory=lambda: secrets.randbits(128), exclude=True)
+
+    def public(self):
+        return self.model_dump(mode="json", exclude={"hash"})
+
+
+class Grant(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    role: Literal["agent", "admin", "scoped"]
+    id: str | None = None
+    viewers: frozenset[str] | None = None
+    version: int = 0
+
+    def allows(self, viewer: str):
+        return self.viewers is None or viewer in self.viewers
+
+    def valid(self):
+        if self.id is None:
+            return True
+        key = keys.get(self.id)
+        return key is not None and key.version == self.version and not expired(key)
+
+    def check(self):
+        if not self.valid():
+            raise HTTPException(401, "Key expired, revoked or changed")
+
+
+def read(filename, model):
+    path = ROOT / filename
+    if ROOT.is_symlink() or path.is_symlink():
+        raise RuntimeError("Access files cannot be symlinks")
+    if not path.exists():
+        return {}
+    return {item.id: item for item in TypeAdapter(list[model]).validate_json(path.read_bytes())}
+
+
+def write(filename, records):
+    if ROOT.is_symlink():
+        raise RuntimeError("Access directory cannot be a symlink")
+    ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+        tmp = Path(folder) / filename
+        tmp.touch(mode=0o600)
+        tmp.write_bytes(TypeAdapter(list).dump_json(list(records.values())))
+        tmp.replace(ROOT / filename)
+
+
+devices: dict[str, Device] = read("viewers.json", Device)
+keys: dict[str, Key] = read("keys.json", Key)
+pending: dict[str, Pending] = {}
+attempts = deque()
+denied: dict[str, float] = {}
+
+
+def expired(key):
+    return key.expires_at is not None and key.expires_at <= datetime.now(UTC)
+
+
+def authenticate(secret: str) -> Grant | None:
+    if secrets.compare_digest(secret.encode(), ADMIN):
+        return Grant(role="admin")
+    if API_KEY and secrets.compare_digest(secret.encode(), API_KEY):
+        return Grant(role="agent")
+    hashed = digest(secret)
+    for key in keys.values():
+        if secrets.compare_digest(hashed, key.hash) and not expired(key):
+            return Grant(role="scoped", id=key.id, viewers=frozenset(key.viewers), version=key.version)
+
+
+async def verify_api_key(api_key: str | None = Security(header)) -> Grant:
+    grant = authenticate(api_key or "")
+    if not grant:
+        raise HTTPException(401, "Invalid API key", headers={"WWW-Authenticate": "APIKey"})
+    return grant
+
+
+Caller = Annotated[Grant, Depends(verify_api_key)]
+
+
+async def verify_admin(grant: Caller):
+    if grant.role != "admin":
+        raise HTTPException(403, "Admin API key required")
+
+
+def cookie(request: Request):
+    if request.url.scheme == "https":
+        return "__Host-portal"
+    return f"portal_local_{request.url.port or 80}"
+
+
+def credential(request: Request):
+    return digest(request.cookies.get(cookie(request), ""))
+
+
+def device(request: Request) -> Device | None:
+    if not REQUIRED:
+        return None
+    hashed = credential(request)
+    for item in devices.values():
+        if secrets.compare_digest(item.credential_hash, hashed):
+            return item
+    raise HTTPException(401, "Viewer approval required")
+
+
+def browser(agent: str):
+    product = next((label for marker, label in (
+        ("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")
+    ) if marker in agent), "Browser")
+    system = next((label for marker, label in (
+        ("Android", "Android"), ("iPhone", "iOS"), ("iPad", "iPadOS"), ("Macintosh", "macOS"),
+        ("Windows", "Windows"), ("Linux", "Linux")
+    ) if marker in agent), "")
+    return product + (" · " + system if system else "")
+
+
+def snapshot(displays):
+    return {
+        "required": REQUIRED,
+        "pending": [p.model_dump(mode="json", exclude={"credential_hash", "last_seen"}) for p in pending.values()],
+        "paired": [dict(d.model_dump(mode="json", exclude={"credential_hash"}),
+                        online=bool(displays.get(d.id) and displays[d.id].client)) for d in devices.values()] if REQUIRED else [],
+        "keys": [k.public() for k in keys.values()],
+    }
+
+
+def reserved_name(name):
+    return name.casefold() in {"all screens", "all viewers"} or re.fullmatch(r"[a-fA-F0-9]{16}|[a-fA-F0-9]{24}", name)
+
+
+def validate_name(name, viewer_id):
+    if (reserved_name(name)
+            or any(d.name.casefold() == name.casefold() and d.id != viewer_id for d in devices.values())):
+        raise HTTPException(409, "Choose a different viewer name")
+
+
+def rename_device(device: Device, name: str) -> Device:
+    validate_name(name, device.id)
+    record = device.model_copy(update={"name": name})
+    write("viewers.json", {**devices, device.id: record})
+    devices[device.id] = record
+    return record
+
+
+def install(app, displays, changed, rename, revoke, unpair):
+    async def no_cache(response: Response):
+        response.headers["Cache-Control"] = "no-store"
+
+    router = APIRouter(dependencies=[Depends(no_cache)], include_in_schema=False)
+    admin = APIRouter(prefix="/admin", dependencies=[Depends(verify_admin)], include_in_schema=False)
+
+    def prune():
+        now = time.time()
+        for key, entry in list(pending.items()):
+            if now - entry.paired_at.timestamp() >= 300:
+                pending.pop(key)
+                changed()
+        for key, until in list(denied.items()):
+            if until <= now:
+                denied.pop(key)
+        while attempts and attempts[0][0] <= now - 60:
+            attempts.popleft()
+
+    @router.post("/pairings", max_body_size=2048)
+    async def pair(body: PairRequest, request: Request, response: Response):
+        if not REQUIRED:
+            return {"status": "open"}
+        origin = request.headers.get("origin")
+        if origin and origin != str(request.base_url).rstrip("/"):
+            raise HTTPException(403, "Invalid pairing origin")
+        prune()
+        hashed = credential(request)
+        for known in devices.values():
+            if known.credential_hash == hashed:
+                return {"status": "approved", "id": known.id, "name": known.name}
+        for item in pending.values():
+            if item.credential_hash == hashed:
+                return {"status": "pending", "id": item.id, "code": item.code}
+        ip = request.client.host if request.client else ""
+        if len(pending) >= 128 or len(attempts) >= 256 or sum(a == ip for _, a in attempts) >= 20:
+            raise HTTPException(429, "Too many pairing requests", headers={"Retry-After": "60"})
+        attempts.append((time.time(), ip))
+        previous = digest(body.identity)[:24] if body.identity else None
+        restore = previous in displays and previous not in devices and previous not in pending
+        viewer_id = previous if restore else secrets.token_hex(12)
+        name = displays[viewer_id].selection.name if restore else body.name.strip()
+        if (not name or reserved_name(name)
+                or any(v.name.casefold() == name.casefold() for v in [*devices.values(), *pending.values()])):
+            name = f"Viewer {viewer_id[:6]}"
+        token = secrets.token_urlsafe(32)
+        code = f"{secrets.randbelow(1000000):06}"
+        while any(p.code == code for p in pending.values()):
+            code = f"{secrets.randbelow(1000000):06}"
+        now = datetime.now(UTC)
+        pending[viewer_id] = Pending(id=viewer_id, name=name, ip=ip, code=code, previous=restore,
+                                     browser=browser(request.headers.get("user-agent", "")), credential_hash=digest(token),
+                                     paired_at=now, last_seen=now)
+        response.set_cookie(cookie(request), token, max_age=34560000, httponly=True,
+                            secure=request.url.scheme == "https", samesite="strict", path="/")
+        changed()
+        return {"status": "pending", "id": viewer_id, "code": code}
+
+    @router.get("/pairings/{id}")
+    async def status(id: str, request: Request):
+        prune()
+        hashed = credential(request)
+        if id in devices and devices[id].credential_hash == hashed:
+            return {"status": "approved", "id": id, "name": devices[id].name}
+        if hashed in denied:
+            return {"status": "denied"}
+        if id not in pending or pending[id].credential_hash != hashed:
+            raise HTTPException(404, "Pairing unavailable")
+        return {"status": "pending", "id": id, "code": pending[id].code}
+
+    @admin.get("/viewers")
+    async def list_viewers():
+        prune()
+        data = snapshot(displays)
+        del data["keys"]
+        return data
+
+    @admin.post("/viewers")
+    async def approve(body: Approval):
+        prune()
+        item = pending.get(body.id)
+        if not item or not REQUIRED:
+            raise HTTPException(404, "Pairing request expired")
+        validate_name(body.name, item.id)
+        record = Device(**item.model_dump(exclude={"ip", "code", "previous"}))
+        record.name = body.name
+        record.paired_at = datetime.now(UTC)
+        write("viewers.json", {**devices, item.id: record})
+        devices[item.id] = record
+        pending.pop(item.id)
+        rename(record)
+        return {"id": item.id, "name": body.name}
+
+    @admin.patch("/viewers/{id}")
+    async def update_viewer(id: str, body: Label):
+        if not REQUIRED or id not in devices:
+            raise HTTPException(404, "Viewer unavailable")
+        rename(rename_device(devices[id], body.name))
+        return {"ok": True}
+
+    @admin.delete("/viewers/{id}")
+    async def remove_viewer(id: str):
+        if item := pending.pop(id, None):
+            denied[item.credential_hash] = time.time() + 300
+        elif REQUIRED and id in devices:
+            for key in list(keys.values()):
+                if id in key.viewers:
+                    save_key(key.model_copy(update={"viewers": key.viewers - {id}}))
+            write("viewers.json", {k: v for k, v in devices.items() if k != id})
+            del devices[id]
+            unpair(id)
+        else:
+            raise HTTPException(404, "Viewer unavailable")
+        changed()
+        return {"ok": True}
+
+    def save_key(key: Key):
+        previous = keys.get(key.id)
+        key.version = secrets.randbits(128)
+        eligible = devices if REQUIRED else displays
+        if any(v not in eligible or len(v) != 24 for v in key.viewers):
+            raise HTTPException(422, "Select known, persistent viewers")
+        write("keys.json", {**keys, key.id: key})
+        keys[key.id] = key
+        if previous:
+            revoke(key.id, previous.viewers - key.viewers)
+        changed()
+
+    @admin.get("/keys")
+    async def list_keys():
+        return [k.public() for k in keys.values()]
+
+    @admin.post("/keys", status_code=201)
+    async def create_key(body: KeySettings):
+        if not body.viewers:
+            raise HTTPException(422, "Select at least one viewer")
+        token = "op_" + secrets.token_urlsafe(32)
+        key = Key(**body.model_dump(), id=secrets.token_hex(12), hash=digest(token), created_at=datetime.now(UTC))
+        if expired(key):
+            raise HTTPException(422, "Expiration must be in the future")
+        save_key(key)
+        return {**key.public(), "key": token}
+
+    @admin.patch("/keys/{id}")
+    async def update_key(id: str, body: KeyEdit):
+        if id not in keys:
+            raise HTTPException(404, "Key unavailable")
+        key = keys[id].model_copy(update=body.model_dump(exclude_unset=True))
+        if expired(key):
+            raise HTTPException(422, "Expiration must be in the future")
+        save_key(key)
+        return key.public()
+
+    @admin.delete("/keys/{id}")
+    async def delete_key(id: str):
+        if id not in keys:
+            raise HTTPException(404, "Key unavailable")
+        write("keys.json", {k: v for k, v in keys.items() if k != id})
+        key = keys.pop(id)
+        revoke(id, key.viewers)
+        changed()
+        return {"ok": True}
+
+    router.include_router(admin)
+    app.include_router(router)
+    return prune

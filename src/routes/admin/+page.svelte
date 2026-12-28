@@ -2,6 +2,7 @@
   import { EventSource } from 'eventsource';
   import { onMount, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import AccessPanel, { type Access } from './Access.svelte';
   import Editor from './Editor.svelte';
   import SignIn from './SignIn.svelte';
   import logo from '$lib/open-webui.png';
@@ -11,6 +12,15 @@
   type Viewer = { id: string; name: string; online: boolean };
   let viewers = $state<Viewer[]>([]);
   let viewer = $state('');
+  let access = $state.raw<Access>({required: true, paired: [], pending: [], keys: []});
+  let page = $state<'Viewers' | 'API Keys' | ''>('');
+
+  function changePage(value: typeof page) {
+    page = value;
+    filtering = false;
+    query = '';
+    drawer = false;
+  }
   let overrides = $state(false);
   let liveData = $state('null');
   const scope = $derived(viewer ? '?viewer=' + viewer : '');
@@ -19,7 +29,7 @@
 
   function label(item: Viewer) {
     const duplicate = viewers.some(v => v.id !== item.id && v.name.toLowerCase() === item.name.toLowerCase());
-    return item.name + (duplicate || item.name === 'All screens' ? ' · ' + item.id.slice(0, 6) : '') + (item.online ? '' : ' · Offline');
+    return item.name + (duplicate || item.name.toLowerCase() === 'all viewers' ? ' · ' + item.id.slice(0, 6) : '') + (item.online ? '' : ' · Offline');
   }
 
   function isLive(item: Screen) {
@@ -27,7 +37,7 @@
   }
 
   function showLabel(item: Screen) {
-    return isLive(item) ? 'Live' : item.live ? 'Show on all screens' : 'Set live';
+    return isLive(item) ? 'Live' : item.live ? 'Show on all viewers' : 'Set live';
   }
 
   const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
@@ -35,6 +45,27 @@
   let key = $state('');
   let screens = $state<Screen[] | null>(null);
   let selected = $state<number>();
+  let filtering = $state(false);
+  let screenSearch = $state<HTMLInputElement>();
+  function newScreen() {
+    changePage('');
+    editing = {};
+  }
+  function toggleSidebar() {
+    if (desktop.current) {
+      collapsed = !collapsed;
+      try { localStorage.setItem('portal.sidebarCollapsed', String(collapsed)); } catch {}
+    } else drawer = !drawer;
+  }
+  async function focusSearch() {
+    filtering = true;
+    await tick();
+    screenSearch?.focus();
+  }
+  function closeSearch() {
+    filtering = false;
+    query = '';
+  }
   let query = $state('');
   let loading = $state(false);
   let publishing = $state(false);
@@ -57,6 +88,8 @@
   let drag: { pointer: number; x: number; width: number } | undefined;
   let collapsed = $state(false);
   let drawer = $state(false);
+  const showPicker = $derived(viewers.length > 0 || !!viewer);
+  const sidebarOpen = $derived(desktop.current ? !collapsed : drawer);
   let list = $state<HTMLDivElement>();
   let strip = $state<HTMLElement>();
 
@@ -83,6 +116,7 @@
   let stream: EventSource | undefined;
 
   function selectViewer(id: string) {
+    changePage('');
     if (id === viewer) return;
     stream?.close();
     viewer = id;
@@ -91,7 +125,6 @@
     target = undefined;
     renaming = undefined;
     ready = false;
-    query = '';
     drawer = false;
     signIn();
   }
@@ -110,6 +143,7 @@
       if (stream !== source) return;
       const snapshot = JSON.parse(event.data);
       viewers = snapshot.viewers;
+      access = snapshot.access;
       overrides = snapshot.overrides;
       liveData = JSON.stringify(snapshot.data);
       const entries: Screen[] = snapshot.screens;
@@ -246,7 +280,13 @@
   }
 
   function navigate(event: KeyboardEvent) {
-    if (event.target instanceof HTMLSelectElement || confirmDelete?.open || editing || renaming) return;
+    if (event.key === 'Escape' && filtering && event.target === screenSearch) {
+      event.preventDefault();
+      closeSearch();
+      return;
+    }
+    if (page && event.key === 'Escape') drawer = false;
+    if (page || event.target instanceof HTMLSelectElement || confirmDelete?.open || editing || renaming) return;
     if (menu?.matches(':popover-open')) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -268,6 +308,7 @@
 
   onMount(() => {
     try {
+      collapsed = localStorage.getItem('portal.sidebarCollapsed') === 'true';
       const width = Number(localStorage.getItem('sidebarWidth'));
       if (width >= minWidth && width <= maxWidth) sidebarWidth = width;
     } catch {}
@@ -277,6 +318,21 @@
     return () => stream?.close();
   });
 </script>
+
+{#snippet viewerPicker()}
+  <label class="relative flex h-7 min-w-0 items-center gap-1 rounded-lg px-1.5 transition-colors hover:bg-black/[.04] focus-within:bg-black/[.04] dark:hover:bg-white/[.06] dark:focus-within:bg-white/[.06]">
+    <span class="truncate">{active ? label(active) : viewer ? 'Viewer offline' : 'All viewers'}</span>
+    <span aria-hidden="true" class="glyph size-3 shrink-0 mask-[url(iconoir/icons/nav-arrow-down.svg)]"></span>
+    <select aria-label="Viewer" value={viewer} disabled={loading || publishing || deleting || !!editing}
+      class="absolute inset-0 w-full cursor-pointer opacity-0" onchange={e => selectViewer(e.currentTarget.value)}>
+      <option value="">All viewers</option>
+      {#each viewers as item (item.id)}
+        <option value={item.id}>{label(item)}</option>
+      {/each}
+      {#if !available}<option value={viewer} disabled>Viewer offline</option>{/if}
+    </select>
+  </label>
+{/snippet}
 
 <svelte:head><title>Portal · Admin</title></svelte:head>
 <svelte:window onkeydown={navigate} />
@@ -289,29 +345,62 @@
       <button class="fixed inset-0 z-10 bg-black/40 md:hidden" aria-label="Dismiss sidebar" onclick={() => drawer = false}></button>
     {/if}
     <aside style:--sidebar-width={sidebarWidth + 'px'}
-      class={['fixed inset-y-0 left-0 z-20 w-[min(380px,100vw-40px)] shrink-0 flex-col border-e border-base-50 bg-base-50 dark:border-base-850/30 dark:bg-base-950 md:relative md:w-(--sidebar-width) md:border-e-0',
-      drawer ? 'flex' : 'hidden', !collapsed && 'md:flex']}>
+      class={['fixed inset-y-0 left-0 z-20 w-[min(380px,100vw-40px)] shrink-0 flex-col bg-base-50 dark:bg-base-950 md:relative md:w-(--sidebar-width)',
+      drawer ? 'flex shadow-xl' : 'hidden', !collapsed && 'md:flex']}>
       <div class="flex h-[38px] shrink-0 items-center gap-1 px-1">
-        <a class="tip below start mr-auto grid size-8.5 place-items-center rounded-xl hover:bg-base-100 dark:hover:bg-base-900"
-          href="/" target="_blank" rel="noopener" aria-label="Open Portal viewer">
+        <a class="me-auto grid size-8.5 place-items-center rounded-xl hover:bg-base-100 dark:hover:bg-base-900"
+          href="/" target="_blank" rel="noopener" aria-label="Open Portal viewer" title="Open Portal viewer">
           <img src={logo} class="size-5 rounded-full dark:invert" alt="" />
         </a>
-        <button class="icon tip below start size-7.5" aria-label="Close sidebar"
-          onclick={() => { if (desktop.current) collapsed = true; else drawer = false; }}>
-          <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/sidebar-collapse.svg)]"></span>
+        <button class="icon tip below end size-7.5" aria-label="Close sidebar" onclick={toggleSidebar}>
+          <span class="glyph size-4 mask-[url(iconoir/icons/sidebar-collapse.svg)]"></span>
         </button>
       </div>
       <div class="flex min-h-0 flex-1 flex-col px-1 pb-1">
-        <label class="mx-1 mt-1 flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-base-100/50 bg-white px-2 text-xs text-base-400 transition-colors focus-within:border-blue-400 dark:border-white/[.04] dark:bg-base-900 dark:text-base-600 dark:focus-within:border-blue-500">
-          <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/search.svg)]"></span>
-          <input type="search" aria-label="Search screens" placeholder="Search" bind:value={query}
-            class="min-w-0 flex-1 bg-transparent text-xs text-base-700 outline-hidden placeholder:text-base-300 dark:text-base-300 dark:placeholder:text-base-700" />
-        </label>
-        <div class="mt-3 flex items-center justify-between ps-2.5 pe-1 text-xs text-base-500">
-          <h2>Saved screens</h2>
-          <button class="icon tip end" aria-label="New screen" disabled={loading || !available} onclick={() => editing = {}}>
-            <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/plus.svg)]"></span>
+        <nav class="flex flex-col gap-px px-1 pt-1" aria-label="Admin navigation">
+          <button class="nav-item" disabled={loading || !available} onclick={newScreen}>
+            <span class="glyph mask-[url(iconoir/icons/edit-pencil.svg)]"></span>New screen
           </button>
+          <button class="nav-item" aria-current={page === 'Viewers' ? 'page' : undefined}
+            aria-label="Viewers" onclick={() => changePage('Viewers')}>
+            <span class="glyph mask-[url(iconoir/icons/multi-window.svg)]"></span>Viewers
+            {#if access.pending.length}
+              <span class="ms-auto min-w-4 rounded-full bg-base-900 px-1 text-center text-[10px] leading-4 text-white dark:bg-white dark:text-base-900">
+                {access.pending.length}
+              </span>
+            {/if}
+          </button>
+          <button class="nav-item" aria-current={page === 'API Keys' ? 'page' : undefined} onclick={() => changePage('API Keys')}>
+            <span class="glyph mask-[url(iconoir/icons/key.svg)]"></span>API Keys
+          </button>
+        </nav>
+        <div class="mt-5 shrink-0 text-xs text-base-600 dark:text-base-400">
+          <div class="flex h-7 items-center gap-1 ps-3 pe-1">
+            <button class="flex h-full min-w-0 flex-1 items-center gap-1 hover:text-base-900 dark:hover:text-white"
+              onclick={() => changePage('')}>
+              Saved screens
+              {#if page}<span class="glyph size-3 mask-[url(iconoir/icons/nav-arrow-right.svg)]"></span>{/if}
+            </button>
+            {#if screens.length && !filtering}
+              <button class="icon tip end" aria-label="Search" onclick={focusSearch}>
+                <span class="glyph mask-[url(iconoir/icons/search.svg)]"></span>
+              </button>
+            {/if}
+          </div>
+          {#if showPicker && sidebarOpen}
+            <div class="flex px-1.5 text-base-700 dark:text-base-300">{@render viewerPicker()}</div>
+          {/if}
+          {#if filtering}
+            <div class="flex h-7 items-center gap-1 ps-3 pe-1">
+              <span class="glyph me-1 mask-[url(iconoir/icons/search.svg)]"></span>
+              <input type="search" bind:this={screenSearch} placeholder="Search" aria-label="Search saved screens"
+                bind:value={query} oninput={() => page = ''}
+                class="min-w-0 flex-1 bg-transparent text-base-900 outline-hidden placeholder:text-base-500 dark:text-white" />
+              <button class="icon" aria-label="Close search" onclick={closeSearch}>
+                <span class="glyph mask-[url(iconoir/icons/xmark.svg)]"></span>
+              </button>
+            </div>
+          {/if}
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]" bind:this={list}>
           {#each results as item (item.id)}
@@ -325,17 +414,17 @@
                 }} />
             {:else}
               <div class="group flex items-center rounded-xl hover:bg-base-100 has-aria-current:bg-black/[.035] dark:hover:bg-base-900 dark:has-aria-current:bg-white/[.045]">
-                <button class="flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-xl py-1.5 ps-[11px] pe-2 text-left"
-                  title={name(item) + ' · ' + new Date(item.created_at).toLocaleString()} aria-current={item.id === screen.id ? 'true' : undefined}
-                  onclick={() => { selected = item.id; drawer = false; }}>
+                <button class="flex min-h-7.5 min-w-0 flex-1 items-center gap-2 rounded-xl py-1 ps-3 pe-2 text-left"
+                  title={name(item) + ' · ' + new Date(item.created_at).toLocaleString()} aria-current={!page && item.id === screen.id ? 'true' : undefined}
+                  onclick={() => { selected = item.id; changePage(''); }}>
                   <span class="flex-1 truncate" dir="auto">{name(item)}</span>
                   {#if item.live}
                     <span class="size-1.5 rounded-full bg-emerald-500"><span class="sr-only">Live</span></span>
                   {/if}
-                  <time class="text-[10px] text-base-500 group-hover:hidden group-focus-within:hidden pointer-coarse:hidden" datetime={item.created_at}>{shortDate(item.created_at)}</time>
+                  {#if !item.inherited}<time class="text-[10px] text-base-500 group-hover:hidden group-focus-within:hidden pointer-coarse:hidden" datetime={item.created_at}>{shortDate(item.created_at)}</time>{/if}
                 </button>
                 {#if item.inherited}
-                  <span class="me-2 text-[10px] text-base-500">All screens</span>
+                  <span class="me-2 text-[10px] text-base-500">All viewers</span>
                 {:else}
                   <button class="me-1.5 grid size-5 shrink-0 place-items-center rounded-lg hover:text-black dark:hover:text-white more"
                     aria-label={'More options for ' + name(item)} aria-haspopup="menu" onclick={e => openMenu(e.currentTarget, item)}>
@@ -345,12 +434,12 @@
               </div>
             {/if}
           {:else}
-            <div class="px-2.5 py-1 text-xs text-base-500">{screens.length ? 'No matching screens' : 'No saved screens yet'}</div>
+            {#if query}<div class="px-3 py-1 text-xs text-base-500">No matching screens</div>{/if}
           {/each}
         </div>
-        <footer class="flex px-1 py-1">
-          <button class="icon tip start" aria-label="Sign out" onclick={() => location.reload()}>
-            <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/log-out.svg)]"></span>
+        <footer class="flex flex-col px-1 py-1">
+          <button class="nav-item" aria-label="Sign out" onclick={() => location.reload()}>
+            <span class="glyph mask-[url(iconoir/icons/log-out.svg)]"></span>Sign out
           </button>
         </footer>
       </div>
@@ -358,7 +447,7 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <div role="separator" tabindex="0" aria-label="Resize sidebar" aria-orientation="vertical"
         aria-valuenow={sidebarWidth} aria-valuemin={minWidth} aria-valuemax={maxWidth}
-        class="absolute inset-y-0 -end-1.5 hidden w-3 md:flex touch-none cursor-col-resize select-none justify-center text-base-50 transition-colors outline-none after:w-px after:bg-current hover:text-base-200 focus-visible:text-base-400 dark:text-base-850/30 dark:hover:text-base-800 dark:focus-visible:text-base-500"
+        class="absolute inset-y-0 -end-1.5 hidden w-3 md:flex touch-none cursor-col-resize select-none justify-center text-transparent transition-colors outline-none after:w-px after:bg-current hover:text-base-200 focus-visible:text-base-400 dark:hover:text-base-800 dark:focus-visible:text-base-500"
         onpointerdown={e => {
           if (e.button !== 0 || drag) return;
           e.preventDefault();
@@ -384,7 +473,7 @@
     </aside>
 
     <div bind:this={menu} popover="auto" role="menu" aria-label="Screen options"
-      class="fixed inset-auto m-0 w-[166px] rounded-xl border border-base-100 bg-white p-0.5 text-[13px] text-base-800 shadow-lg dark:border-base-800 dark:bg-base-850 dark:text-white">
+      class="popover w-44">
       {#if target}
         <button class="option" role="menuitem" onclick={() => target && show(target)} disabled={publishing || isLive(target)}>
           <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/chromecast.svg)]"></span> {showLabel(target)}
@@ -397,7 +486,6 @@
           <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/code.svg)]"></span>
           Edit HTML
         </button>
-        <hr class="mx-1 my-0.5 border-base-100 dark:border-base-800" />
         <button class="option" role="menuitem" onclick={() => { menu.hidePopover(); confirmDelete.showModal(); }}>
           <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/trash.svg)]"></span>
           Delete
@@ -410,43 +498,62 @@
     {/if}
 
     <dialog bind:this={confirmDelete} aria-labelledby="delete-title" onclose={() => trigger?.focus()}
-      class="m-auto w-[32rem] max-w-[calc(100vw-1rem)] rounded-3xl border border-white bg-white p-5 text-sm text-base-900 shadow-xl backdrop:bg-black/50 dark:border-base-900 dark:bg-base-950 dark:text-base-200">
-      <h2 id="delete-title" class="mb-2.5 font-medium">Delete screen?</h2>
+      class="panel">
+      <h2 id="delete-title" class="mb-2 text-sm font-medium">Delete screen?</h2>
       {#if target}
         <p class="break-words text-base-600 dark:text-base-400">
           Permanently delete <span class="text-base-900 dark:text-base-100">{name(target)}</span> from {new Date(target.created_at).toLocaleString()}?
           {target.live ? 'It will stay on display until replaced, cleared or restarted.' : ''}
         </p>
       {/if}
-      <div class="mt-5 flex gap-1.5 text-xs">
-        <button class="h-7 flex-1 rounded-lg bg-base-100 hover:bg-base-100/70 dark:bg-base-850 dark:hover:bg-base-850/60" disabled={deleting} onclick={() => confirmDelete.close()}>Cancel</button>
-        <button class="h-7 flex-1 rounded-lg bg-base-900 text-white hover:bg-black dark:bg-base-100 dark:text-base-900 dark:hover:bg-white" disabled={deleting} onclick={remove}>Delete</button>
+      <div class="mt-4 flex justify-end gap-1.5">
+        <button class="secondary" disabled={deleting} onclick={() => confirmDelete.close()}>Cancel</button>
+        <button class="primary" disabled={deleting} onclick={remove}>Delete</button>
       </div>
     </dialog>
 
-    <main class="flex min-w-0 flex-1 flex-col" inert={drawer}>
-      <header class="flex h-10 shrink-0 items-center gap-1 px-2.5">
-        <button class={['icon tip below start', !collapsed && 'md:hidden']} aria-label="Open sidebar"
-          onclick={() => { if (desktop.current) collapsed = false; else drawer = true; }}>
-          <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/sidebar-expand.svg)]"></span>
-        </button>
-        <h1 class="truncate px-1 text-sm font-normal text-base-900 dark:text-base-100" dir="auto">{screen ? name(screen) : 'Saved screens'}</h1>
-        <label class="relative ml-auto flex h-7 max-w-[55%] shrink-0 items-center gap-1 rounded-lg px-2 text-xs hover:bg-base-50 focus-within:bg-base-50 dark:hover:bg-base-850 dark:focus-within:bg-base-850">
-          <span class="truncate">{active ? label(active) : viewer ? 'Viewer offline' : 'All screens'}</span>
-          <span aria-hidden="true" class="glyph shrink-0 mask-[url(iconoir/icons/nav-arrow-down.svg)]"></span>
-          <select aria-label="Viewer" value={viewer} disabled={loading || publishing || deleting || !!editing}
-            class="absolute inset-0 w-full cursor-pointer opacity-0" onchange={e => selectViewer(e.currentTarget.value)}>
-            <option value="">All screens</option>
-            {#each viewers as item (item.id)}
-              <option value={item.id}>{label(item)}</option>
-            {/each}
-            {#if !available}<option value={viewer} disabled>Viewer offline</option>{/if}
-          </select>
-        </label>
+    <main class="relative flex min-w-0 flex-1 flex-col" inert={drawer}>
+      <header class={['flex shrink-0 items-center gap-1.5 px-3 pt-2 pb-1 md:px-5', !page && !screen && !error && 'absolute inset-x-0 top-0']}>
+        {#if !sidebarOpen}
+          <button class="icon tip below start -ms-1" aria-label="Open sidebar" onclick={toggleSidebar}>
+            <span class="glyph size-4 mask-[url(iconoir/icons/sidebar-expand.svg)]"></span>
+          </button>
+        {/if}
+        {#if page}
+          <nav aria-label="Breadcrumb" class="crumb">
+            <button class="hover:text-base-900 dark:hover:text-white" onclick={() => changePage('')}>Admin</button>
+            <span class="glyph mask-[url(iconoir/icons/nav-arrow-right.svg)]"></span>
+            <h1>{page}</h1>
+          </nav>
+        {:else}
+          {#if screen}
+            <h1 class="me-auto min-w-0 truncate text-base-900 dark:text-white" dir="auto">{name(screen)}</h1>
+          {/if}
+          {#if showPicker && !sidebarOpen}
+            <div class="ms-auto min-w-0 max-w-[38%] text-xs text-base-600 dark:text-base-400">
+              {@render viewerPicker()}
+            </div>
+          {/if}
+          {#if screen}
+            {#if !screen.inherited}
+              <button class="icon tip below end" aria-label="Edit HTML" onclick={() => editing = screen}>
+                <span class="glyph size-4 mask-[url(iconoir/icons/code.svg)]"></span>
+              </button>
+            {/if}
+            <button class={['flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs', isLive(screen) ? 'opacity-100! text-base-600 dark:text-base-400' : 'primary']}
+              aria-label={showLabel(screen)} onclick={() => show(screen)} disabled={!ready || publishing || isLive(screen) || !available}>
+              {#if isLive(screen)}<span class="size-1.5 rounded-full bg-emerald-500"></span>
+              {:else}<span class="glyph mask-[url(iconoir/icons/chromecast.svg)]"></span>{/if}
+              {showLabel(screen)}
+            </button>
+          {/if}
+        {/if}
       </header>
       {#if error}<p role="alert" class="px-3.5 text-xs text-base-700 dark:text-base-300">{error}</p>{/if}
-      {#if screen}
-        <div class="grid min-h-0 flex-1 place-items-center overflow-auto px-3.5 [container-type:size]">
+      {#if page}
+        {#key page}<AccessPanel {access} {page} {viewers} apiKey={key} view={selectViewer} />{/key}
+      {:else if screen}
+        <div class="grid min-h-0 flex-1 place-items-center overflow-auto px-3 py-1 [container-type:size] md:px-5">
           <div class="w-full min-w-0 max-w-[calc((100cqh-2.5rem)*16/9)]">
             <Preview id={screen.id} scope={screen.inherited ? '' : scope} data={screen.live ? liveData : 'null'} apiKey={key} bind:ready bind:duration />
             <div class="mt-1.5 flex items-center gap-0.5 text-xs text-base-600 dark:text-base-400">
@@ -458,10 +565,6 @@
               <button class="icon tip end" aria-label="Next screen" disabled={index === results.length-1} onclick={() => move(1)}>
                 <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/nav-arrow-right.svg)]"></span>
               </button>
-              <button class={['icon tip end ml-1.5', isLive(screen) && 'text-emerald-500! opacity-100!']}
-                aria-label={showLabel(screen)} onclick={() => show(screen)} disabled={!ready || publishing || isLive(screen) || !available}>
-                <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/chromecast.svg)]"></span>
-              </button>
             </div>
           </div>
         </div>
@@ -470,9 +573,9 @@
             class="flex shrink-0 snap-x gap-3 overflow-x-auto overscroll-x-contain px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] [scrollbar-width:none]"
             onwheel={event => { if (!event.deltaX && !event.ctrlKey) event.currentTarget.scrollLeft += event.deltaY; }}>
             {#each results as item (item.id)}
-              <button class="group w-24 shrink-0 snap-center text-left first:ml-auto last:mr-auto" aria-current={item.id === screen.id ? 'true' : undefined}
+              <button class="group w-24 shrink-0 snap-center text-left first:ml-auto last:mr-auto" aria-current={!page && item.id === screen.id ? 'true' : undefined}
                 aria-label={name(item) + (item.live ? ' (live)' : '')} onclick={() => selected = item.id}>
-                <div class="rounded-md ring-base-800 ring-offset-2 ring-offset-white group-aria-current:ring-2 dark:ring-base-100 dark:ring-offset-base-900">
+                <div class="rounded-md transition-opacity opacity-60 group-hover:opacity-100 group-aria-current:opacity-100">
                   <Preview id={item.id} scope={item.inherited ? '' : scope} data={item.live ? liveData : 'null'} apiKey={key} thumbnail />
                 </div>
                 <span class="mt-1.5 flex items-center gap-1 text-[11px] text-base-500 group-aria-current:text-base-900 dark:group-aria-current:text-base-100">
@@ -483,15 +586,17 @@
             {/each}
           </nav>
         {/if}
+      {:else if !available || loading}
+        <div class="empty">{!available ? 'Viewer offline' : 'Loading…'}</div>
       {:else}
-        <div class="m-auto text-center text-xs text-base-500">
-          {#if !available}Viewer offline
-          {:else if loading}Loading…
-          {:else if screens.length}No matching screens
-          {:else}
-            <p>No saved screens yet</p>
-            <button class="mt-2 font-medium text-base-800 hover:underline dark:text-base-200" onclick={() => editing = {}}>Create screen</button>
-          {/if}
+        <div class="m-auto w-full max-w-sm px-4 text-center">
+          <h2 class="mb-1.5 text-sm text-base-900 dark:text-base-100">
+            {screens.length ? 'No matching screens' : 'No saved screens yet'}
+          </h2>
+          <button class="text-xs leading-5 text-base-600 hover:underline dark:text-base-400"
+            onclick={screens.length ? closeSearch : newScreen}>
+            {screens.length ? 'Clear search' : 'Create screen'}
+          </button>
         </div>
       {/if}
     </main>

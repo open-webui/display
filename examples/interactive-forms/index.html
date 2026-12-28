@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Interactive forms</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --ink: #f6f7fb;
+        --muted: #b1b5bd;
+        --accent: #95eacc;
+        --gap: clamp(20px, 5vw, 110px);
+      }
+      body {
+        margin: 0;
+        background: #090a0e;
+        color: var(--ink);
+        font:
+          500 clamp(18px, 2.05vw, 44px)/1.27 -apple-system,
+          BlinkMacSystemFont,
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+        letter-spacing: -0.027em;
+      }
+      main {
+        min-height: 100svh;
+        display: flex;
+        flex-direction: column;
+        isolation: isolate;
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 20px;
+        position: absolute;
+        inset: 0 0 auto;
+        padding: clamp(22px, 5vh, 72px) var(--gap) 0;
+        z-index: 2;
+        pointer-events: none;
+        text-shadow: 0 2px 24px #0008;
+      }
+      h1,
+      h2,
+      p,
+      figure {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(32px, 4.75vw, 114px);
+        line-height: 1.05;
+        letter-spacing: -0.052em;
+        font-weight: 600;
+      }
+      time {
+        font-size: clamp(22px, 2.9vw, 76px);
+        letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums;
+      }
+      figure {
+        height: 49svh;
+        min-height: 220px;
+        position: relative;
+        overflow: hidden;
+      }
+      figure canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      section {
+        padding: 0 var(--gap) 3vh;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--gap);
+        align-items: start;
+      }
+      section > * {
+        min-width: 0;
+      }
+      h2,
+      small,
+      footer,
+      label {
+        font-size: clamp(15px, 1.78vw, 38px);
+        color: var(--muted);
+        letter-spacing: -0.016em;
+        font-weight: 550;
+      }
+      h2 {
+        margin-bottom: clamp(12px, 2.5vh, 36px);
+      }
+      p,
+      output {
+        display: block;
+        overflow-wrap: anywhere;
+      }
+      strong,
+      .large {
+        font-size: clamp(32px, 3.45vw, 82px);
+        font-weight: 570;
+        line-height: 1.07;
+        letter-spacing: -0.04em;
+      }
+      small {
+        display: block;
+        margin-top: 0.6em;
+        line-height: 1.4;
+        font-weight: 450;
+      }
+      footer {
+        margin-top: auto;
+        padding: 2vh var(--gap) 4vh;
+        font-size: clamp(14px, 1.51vw, 30px);
+        font-weight: 450;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 0.5em;
+        flex-wrap: wrap;
+        margin-top: 1em;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        letter-spacing: inherit;
+        color: inherit;
+        border: 0;
+        min-width: 0;
+        max-width: 100%;
+        background: #ffffff12;
+        font-size: clamp(16px, 1.56vw, 34px);
+        border-radius: 0.8em;
+        padding: 0.64em 1.1em;
+      }
+      button {
+        cursor: pointer;
+        display: inline-flex;
+        min-height: 44px;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45em;
+        border-radius: 999px;
+        font-weight: 550;
+        transition:
+          background 0.2s,
+          transform 0.15s;
+      }
+      button:hover {
+        background: #ffffff24;
+      }
+      button:active {
+        transform: scale(0.97);
+      }
+      button.primary {
+        background: var(--ink);
+        color: #0d1017;
+      }
+      button.primary:hover {
+        background: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      input,
+      textarea {
+        width: 100%;
+        margin-top: 0.35em;
+      }
+      input::placeholder,
+      textarea::placeholder {
+        color: #9a9ca5;
+      }
+      input[type='range'],
+      input[type='checkbox'] {
+        accent-color: var(--accent);
+      }
+      input[type='checkbox'] {
+        width: 1.2em;
+        height: 1.2em;
+        margin: 0 0.6em 0 0;
+        vertical-align: middle;
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 4px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 660px) {
+        h1 {
+          font-size: clamp(24px, 8vw, 32px);
+        }
+        header {
+          padding-top: 24px;
+          gap: 12px;
+        }
+        figure {
+          height: 36svh;
+          min-height: 230px;
+        }
+        section {
+          grid-template-columns: 1fr;
+          gap: 26px;
+        }
+        h2 {
+          margin-bottom: 10px;
+        }
+        footer {
+          padding-bottom: 24px;
+        }
+      }
+      #menu label {
+        display: block;
+        color: white;
+        font: inherit;
+        margin: 0.7em 0;
+      }
+      input[type='radio'] {
+        accent-color: var(--accent);
+        width: 1.2em;
+        height: 1.2em;
+        margin: 0 0.6em 0 0;
+      }
+      figure {
+        height: 40svh;
+      }
+
+      figure {
+        background: radial-gradient(ellipse at 50% 47%, #202734 0%, #10141d 50%, #090a0e 87%);
+      }
+
+      figure::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          radial-gradient(ellipse 45% 46% at 0% 0%, #05071180, transparent),
+          radial-gradient(ellipse 32% 45% at 100% 0%, #05071175, transparent),
+          linear-gradient(180deg, #090a0e52, transparent 35%, transparent 64%, #090a0e),
+          radial-gradient(ellipse 58% 101% at 53% 50%, transparent 26%, #090a0e75 76%, #090a0ef5 100%);
+      }
+
+      @media (max-width: 660px) {
+        figure::after {
+          background: linear-gradient(#090a0eae, transparent 36%, transparent 78%, #090a0e);
+        }
+      }
+
+      @media (orientation: portrait) and (min-width: 661px) {
+        body {
+          font-size: clamp(21px, 2.8vw, 44px);
+        }
+        h1 {
+          font-size: 6.2vw;
+        }
+        time {
+          font-size: 3.7vw;
+        }
+        header {
+          padding-top: 5vw;
+        }
+        h2,
+        small,
+        label,
+        footer {
+          font-size: clamp(18px, 2.35vw, 38px);
+        }
+        .large,
+        strong {
+          font-size: 4.7vw;
+        }
+        button,
+        input,
+        select,
+        textarea {
+          font-size: clamp(18px, 2.25vw, 36px);
+        }
+
+        figure {
+          height: 34svh;
+        }
+        section {
+          grid-template-columns: 1fr;
+          gap: 4svh;
+        }
+        h2 {
+          margin-bottom: 1.4svh;
+        }
+        .actions {
+          margin-top: 0.65em;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Lunch plans</h1>
+        <time id="clock"></time>
+      </header>
+      <figure><canvas id="visual" aria-hidden="true"></canvas></figure>
+      <form id="form">
+        <section>
+          <div>
+            <h2>Menu</h2>
+            <div id="menu"></div>
+          </div>
+          <div>
+            <h2>Guests</h2>
+            <div class="actions">
+              <button type="button" id="minus" aria-label="Remove guest">−</button>
+              <output id="guests">1</output>
+              <button type="button" id="plus" aria-label="Add guest">+</button>
+            </div>
+            <input id="memo" aria-label="Note" placeholder="Optional note" maxlength="160" />
+            <div class="actions"><button class="primary">Send choices</button></div>
+          </div>
+        </section>
+      </form>
+      <footer role="status" id="status">Choose a dish for your group.</footer>
+    </main>
+    <script type="application/json" id="input">
+      {}
+    </script>
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      const initial = JSON.parse($('input').textContent);
+      const api = window.portal;
+      const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      function tick() {
+        $('clock').textContent = now();
+      }
+      tick();
+      setInterval(tick, 1000);
+      function note(message) {
+        $('status').textContent = message;
+      }
+      async function finish(value) {
+        if (!api) {
+          note('Preview · ' + JSON.stringify(value).slice(0, 120));
+          return;
+        }
+        try {
+          await api.resolve(value);
+          note('Response sent.');
+          document.querySelectorAll('button,input,select,textarea').forEach((el) => (el.disabled = true));
+        } catch (error) {
+          note('No active request. Run the agent again.');
+        }
+      }
+
+      const canvas = $('visual'),
+        ctx = canvas.getContext('2d');
+      let seed;
+      function random() {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      }
+      function gradient(x, y, endX, endY, ...colors) {
+        const g = ctx.createLinearGradient(x, y, endX, endY);
+        colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+        return g;
+      }
+      function area(points, color) {
+        ctx.beginPath();
+        for (const [x, y] of points) ctx.lineTo(x, y);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function line(points, color, width = 1) {
+        ctx.beginPath();
+        for (const [x, y] of points) ctx.lineTo(x, y);
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.stroke();
+      }
+      function oval(x, y, rx, ry, color, rotation = 0) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, rotation, 0, 2 * Math.PI);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function glow(x, y, r, color) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, color);
+        g.addColorStop(1, color.slice(0, 7) + '00');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+      function rect(x, y, width, height, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, width, height);
+      }
+      function sky(top, middle, bottom, horizon = 55) {
+        rect(-1300, -400, 2600, 800, gradient(0, -168, 0, horizon, top, middle, bottom));
+      }
+      function ridge(y, depth, phase, tone, light) {
+        const edge = [];
+        for (let x = -940; x < 940; x += 1.6) {
+          const a = x / depth + phase;
+          const v =
+            y -
+            depth *
+              (0.53 * Math.sin(a * 0.8) +
+                0.24 * Math.sin(a * 2) +
+                0.11 * Math.cos(a * 4.8) +
+                0.045 * Math.sin(a * 11) +
+                0.03 * Math.cos(a * 25)) +
+            random() * 1.6;
+          edge.push([x, v]);
+        }
+        area([...edge, [960, 450], [-960, 450]], tone);
+        for (let j = 2; j < edge.length; j++) {
+          const [x, v] = edge[j],
+            delta = edge[j - 1][1] - v;
+          if (delta < 0.12) continue;
+          const l = random() * depth * 0.42;
+          area(
+            [
+              [x, v],
+              [x + 2, v + 2],
+              [x - l * 0.64, v + l],
+            ],
+            light,
+          );
+        }
+      }
+      function branch(x, y, length, angle, depth, palette) {
+        const u = x + Math.sin(angle) * length,
+          v = y - Math.cos(angle) * length;
+        line(
+          [
+            [x, y],
+            [u, v],
+          ],
+          '#151c24',
+          Math.max(0.6, depth * 1.2),
+        );
+        if (depth > 0) {
+          branch(u, v, length * 0.78, angle + 0.18 + random() * 0.62, depth - 1, palette);
+          branch(u, v, length * 0.84, angle - 0.2 - random() * 0.51, depth - 1, palette);
+        } else
+          for (let n = 0; n < 26; n++) {
+            const j = u + random() * 44 - 22,
+              k = v + random() * 32 - 16;
+            oval(j, k, random() * 6 + 2, random() * 2.5 + 1, palette[n % palette.length], random() * 3);
+          }
+      }
+      function halo(x, y, size, color) {
+        glow(x, y, size, color + '77');
+        glow(x, y, size * 0.26, color + 'aa');
+        oval(x, y, 2.4, 2.4, '#fff9e6');
+      }
+      function paint() {
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight;
+        if (!w || !h) return;
+        const ratio = Math.min(devicePixelRatio, 2);
+        if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+          canvas.width = Math.round(w * ratio);
+          canvas.height = Math.round(h * ratio);
+        }
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        ctx.save();
+        const scale = Math.min(h / 300, w / 530);
+        ctx.translate(w * 0.5, h * (w < 660 ? 0.59 : 0.54));
+        ctx.scale(scale, scale);
+        seed = 349;
+
+        // A long lunch beneath the olive trees. The table grows with the party.
+        sky('#182332', '#95564c', '#ffc47c', 20);
+        glow(83, -18, 220, '#ffc15e8c');
+        oval(83, -18, 22, 22, '#fff0bd');
+        ridge(3, 45, 7, '#916255', '#f3a86541');
+        ridge(37, 37, 3, '#593f45', '#cc795744');
+        for (let j = 0; j < 65; j++) {
+          const x = random() * 1160 - 580,
+            y = 40 - random() * 29;
+          oval(x, y, 3 + random() * 4, random() * 32 + 15, '#292c2d');
+        }
+        rect(-800, 43, 1600, 144, '#191e22');
+        for (const side of [-1, 1])
+          branch(side * 327, 55, 96, side * -0.44, 5, ['#122120', '#212e24', '#26352a']);
+        const wire = [];
+        for (let j = -25; j <= 25; j++) {
+          const x = j * 21,
+            y = -35 - x * x * 0.00062;
+          wire.push([x, y]);
+          if (j % 2 === 0) halo(x, y + 4, 22, '#ffc069');
+        }
+        line(wire, '#12171f', 1.4);
+        const places = Math.max(2, Math.ceil(count / 2)),
+          unit = Math.min(95, 427 / places);
+        const length = places * unit;
+        area(
+          [
+            [-length * 0.53, 32],
+            [length * 0.53, 32],
+            [length * 0.68, 108],
+            [-length * 0.68, 108],
+          ],
+          gradient(0, 32, 0, 108, '#84593c', '#483431'),
+        );
+        for (let j = 0; j < 2 * places; j++) {
+          const x = (Math.floor(j / 2) - (places - 1) / 2) * unit * (j % 2 ? 1.28 : 1.04),
+            y = j % 2 ? 87 : 47;
+          const r = unit * 0.34;
+          ctx.globalAlpha = j < count ? 1 : 0.26;
+          oval(x, y + 2, r, 9, '#24232b');
+          oval(x, y, r, 9, '#f2d8ab');
+          oval(x, y, r * 0.75, 6, '#c59b6e');
+          line(
+            [
+              [x - r - 5, y - 8],
+              [x - r - 5, y + 7],
+            ],
+            '#f3debf',
+            1.6,
+          );
+          ctx.globalAlpha = 1;
+        }
+        for (let j = 0; j < places; j++) {
+          const x = (j - (places - 1) / 2) * unit;
+          rect(x - 2, 50, 4, 14, '#ffdaa8');
+          halo(x, 49, 22, '#ffa949');
+        }
+
+        ctx.restore();
+      }
+      new ResizeObserver(() => paint()).observe(canvas);
+      const changes = new MutationObserver(() => paint());
+      for (const id of ['guests']) changes.observe($(id), { childList: true, subtree: true, attributes: true });
+
+      let count = 1;
+      for (const item of initial.choices ?? ['Garden bowl', 'Mushroom pasta', 'Tomato focaccia']) {
+        const label = document.createElement('label'),
+          radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.required = true;
+        radio.name = 'meal';
+        radio.value = item;
+        label.append(radio, item);
+        $('menu').append(label);
+      }
+      function change(delta) {
+        count = Math.min(16, Math.max(1, count + delta));
+        $('guests').textContent = count;
+        $('minus').disabled = count === 1;
+        $('plus').disabled = count === 16;
+      }
+      change(0);
+      $('minus').onclick = () => change(-1);
+      $('plus').onclick = () => change(1);
+      function submitForm() {
+        finish({ meal: new FormData(form).get('meal'), guests: count, note: $('memo').value });
+      }
+
+      const form = document.querySelector('form');
+      const send = form.querySelector('button:not([type])');
+      send.type = 'button';
+      send.onclick = () => {
+        if (form.reportValidity()) submitForm();
+      };
+      form.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing && e.target instanceof HTMLInputElement) {
+          e.preventDefault();
+          send.click();
+        }
+      });
+    </script>
+  </body>
+</html>

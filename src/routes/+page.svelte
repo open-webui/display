@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import logo from '$lib/open-webui.png';
   import { initial, monitorCapture, type Capabilities, type Discovery } from '$lib/capabilities';
   import Application from '$lib/Application.svelte';
   import { report, trustedOrigin, type Layer, type Info } from '$lib/application';
+  import Pairing from '$lib/Pairing.svelte';
   import Standby from '$lib/Standby.svelte';
   import ViewerSettings from '$lib/ViewerSettings.svelte';
   import { browserIdentity, defaultSettings, loadSettings, storageKey, type Capture, type Settings } from '$lib/media';
@@ -42,9 +42,20 @@
   let dark = $state(false);
   let viewerId = $state('');
   let info = $state.raw<Info>();
-  let identity = '';
+  let identity = $state('');
+  let approved = $state(false);
+  let assigned = $state('');
+  let cleanupCapture: (() => void) | undefined;
+
+  function ready(name: string) {
+    assigned = name;
+    approved = true;
+    cleanupCapture = monitorCapture(value => discover('capture', value));
+    showCursor();
+    connectViewer();
+  }
   let preferences = $state(defaultSettings());
-  let settings: ViewerSettings;
+  let settings = $state<ViewerSettings>()!;
   let active = $state.raw<ReturnType<typeof startCapture>>();
   let reports = Promise.resolve();
   let reportVersion = 0;
@@ -55,7 +66,12 @@
     stream.close();
     disconnect();
     status = 'Reconnecting';
-    retry = window.setTimeout(connectViewer, 2000);
+    cleanupCapture?.();
+    cleanupCapture = undefined;
+    approved = false;
+    clearTimeout(timer);
+    idle = false;
+    document.documentElement.removeAttribute('data-portal-idle');
   }
 
   let timer: number;
@@ -67,6 +83,16 @@
     active?.cancel('cancelled');
     settings.open();
     showCursor();
+  }
+
+  async function renameViewer(name: string) {
+    if (!viewerId) throw Error('Wait for the viewer to reconnect.');
+    const response = await fetch('/viewers/' + viewerId, {
+      method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'rename', name }), signal: AbortSignal.timeout(10000)
+    });
+    if (response.status === 409) throw Error('Choose a different viewer name.');
+    if (!response.ok) throw Error('Could not rename this viewer. Try again.');
   }
 
   function endTrusted() {
@@ -145,6 +171,7 @@
   }
 
   function showCursor(event?: Pick<PointerEvent, 'type' | 'screenX' | 'screenY'>) {
+    if (!approved) return;
     if (event) {
       if (event.type === 'pointermove' && event.screenX === lastX && event.screenY === lastY) return;
       lastX = event.screenX;
@@ -177,7 +204,7 @@
         sandboxed: capabilities.sandboxed,
         trusted: preferences.trusted ? capabilities.trusted : initial('disabled')
       },
-      name: preferences.name,
+      name: assigned || preferences.name,
       camera: available && preferences.camera.enabled && capture.camera !== 'denied',
       microphone: available && preferences.microphone.enabled && capture.microphone !== 'denied',
       trusted: !!origin && preferences.trusted && !document.hidden,
@@ -196,13 +223,13 @@
       });
       if (client !== viewerId) return;
       // The server no longer knows this SSE connection. A new stream supplies a fresh ID.
-      if (response.status === 404 || response.status === 410) return reconnect();
+      if ([401, 403, 404, 410].includes(response.status)) return reconnect();
       const id = response.headers.get('X-Viewer-Id')?.trim();
       if (!response.ok || !id) throw Error('Viewer registration failed');
       if (version !== reportVersion) return;
       origin = trustedOrigin(response.headers.get('X-Portal-Trusted-Origin'));
       if (!origin) endTrusted();
-      info = { ...snapshot, id };
+      info = { ...snapshot, id, name: assigned || preferences.name };
       status = 'Connected';
     }).catch(() => {
       if (version !== reportVersion) return;
@@ -214,6 +241,11 @@
   function connectViewer() {
     stream = new EventSource('/events?viewer=true&register=true');
     stream.onerror = reconnect;
+    stream.addEventListener('unpaired', reconnect);
+    stream.addEventListener('viewer', event => {
+      assigned = JSON.parse(event.data).name;
+      if (info) info = { ...info, name: assigned };
+    });
     stream.addEventListener('media', event => {
       active?.cancel();
       const job: Capture | null = JSON.parse(event.data);
@@ -291,11 +323,8 @@
     dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
     document.documentElement.classList.toggle('dark', dark);
 
-    const cleanupCapture = monitorCapture(value => discover('capture', value));
     identity = browserIdentity();
     preferences = loadSettings();
-    showCursor();
-    connectViewer();
     let resizeTimer: number;
     function resize() {
       clearTimeout(resizeTimer);
@@ -304,7 +333,7 @@
     window.addEventListener('resize', resize);
     function pageHide() {
       disconnect();
-      stream.close();
+      stream?.close();
     }
     function pageShow(event: PageTransitionEvent) {
       if (event.persisted) location.reload();
@@ -315,8 +344,8 @@
     document.addEventListener('visibilitychange', visibility);
     document.addEventListener('fullscreenchange', reportViewer);
     return () => {
-      stream.close();
-      cleanupCapture();
+      stream?.close();
+      cleanupCapture?.();
       disconnect();
       window.removeEventListener('pageshow', pageShow);
       window.removeEventListener('pagehide', pageHide);
@@ -332,9 +361,11 @@
 </script>
 
 <svelte:window onpointermove={showCursor} onpointerdown={showCursor} onmessage={onMessage} />
-<svelte:head><title>Portal</title><link rel="icon" href={logo} /></svelte:head>
+<svelte:head><title>Portal</title></svelte:head>
 
-{#if !screen || !info}
+{#if !approved}
+  {#if identity}<Pairing {identity} name={preferences.name} {ready} />{/if}
+{:else if !screen || !info}
   <Standby {status} {dark} trusted={preferences.trusted} {toggleTheme} {openSettings} />
 {/if}
 {#if info}
@@ -346,7 +377,9 @@
   {/each}
 {/if}
 
-<ViewerSettings bind:this={settings} settings={preferences} {overlays} {stopOverlay} {apply} {origin} {discover} {capabilities} theme={dark ? 'dark' : 'light'} />
+{#if approved}
+<ViewerSettings {assigned} {renameViewer} bind:this={settings} settings={preferences} {overlays} {stopOverlay} {apply} {origin} {discover} {capabilities} theme={dark ? 'dark' : 'light'} />
+{/if}
 
 {#if active}
   <Recording session={active} />

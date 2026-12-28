@@ -91,7 +91,7 @@
   });
 </script>
 
-<div class={['relative grid aspect-video w-full place-items-center overflow-hidden bg-neutral-100 text-xs text-neutral-500 ring-1 ring-black/5 dark:bg-neutral-900 dark:ring-white/10', thumbnail ? 'rounded-md' : 'rounded-xl']}
+<div class={['relative grid aspect-video w-full place-items-center overflow-hidden bg-base-50 text-xs text-base-500 shadow-[0_2px_14px_rgb(0_0_0/0.07)] dark:bg-base-950', thumbnail ? 'rounded-md' : 'rounded-xl']}
   {@attach observe} bind:clientWidth={width}>
   {#if video}
     <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/media-video.svg)]"></span>

@@ -19,12 +19,20 @@
   const overlay = initial.id !== undefined;
   const host = initial.trusted ? trustedOrigin(untrack(() => origin)) : '';
   const encode = (value: unknown) => encodeURIComponent(JSON.stringify(value));
+  // Limit sandbox access to media attached to this running application.
+  const proxied = initial.proxyAccess
+    ? initial.content.replace(/(["'`])\/proxy\?/g, (_, quote) => quote + '/proxy?access=' + initial.proxyAccess + '&')
+    : initial.content;
+  const content = initial.fileAccess ? proxied.replace(
+    /(["'`])(\/files\/[^/?"'`#<>()\r\n]+)(\?|(?![^"'`#]))/g,
+    (_, quote, path, query) => quote + path + '?access=' + initial.fileAccess + (query ? '&' : '')
+  ) : proxied;
   const html = portal.replace('<!--THEME-->', overlay ? '<meta name="color-scheme" content="light dark">' : '')
     .replace('__DATA__', encode(initial.data))
     .replace('data-viewer=""', 'data-viewer="' + encode(untrack(() => viewer)) + '"')
     .replace('data-state=""', 'data-state="' + encode(untrack(() => snapshot)) + '"')
     .replace('data-channel=""', 'data-channel="' + channel + '"')
-    .replace('data-parent=""', 'data-parent="' + location.origin + '"') + initial.content;
+    .replace('data-parent=""', 'data-parent="' + location.origin + '"') + content;
 
   function handshake(event: MessageEvent) {
     if (port || event.source !== frame?.contentWindow || event.origin !== (host || 'null')) return;

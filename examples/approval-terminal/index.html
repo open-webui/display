@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Approval terminal</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --ink: #f6f7fb;
+        --muted: #b1b5bd;
+        --accent: #9ac9ff;
+        --gap: clamp(20px, 5vw, 110px);
+      }
+      body {
+        margin: 0;
+        background: #090a0e;
+        color: var(--ink);
+        font:
+          500 clamp(18px, 2.05vw, 44px)/1.27 -apple-system,
+          BlinkMacSystemFont,
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+        letter-spacing: -0.027em;
+      }
+      main {
+        min-height: 100svh;
+        display: flex;
+        flex-direction: column;
+        isolation: isolate;
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 20px;
+        position: absolute;
+        inset: 0 0 auto;
+        padding: clamp(22px, 5vh, 72px) var(--gap) 0;
+        z-index: 2;
+        pointer-events: none;
+        text-shadow: 0 2px 24px #0008;
+      }
+      h1,
+      h2,
+      p,
+      figure {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(32px, 4.75vw, 114px);
+        line-height: 1.05;
+        letter-spacing: -0.052em;
+        font-weight: 600;
+      }
+      time {
+        font-size: clamp(22px, 2.9vw, 76px);
+        letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums;
+      }
+      figure {
+        height: 49svh;
+        min-height: 220px;
+        position: relative;
+        overflow: hidden;
+      }
+      figure canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      section {
+        padding: 0 var(--gap) 3vh;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--gap);
+        align-items: start;
+      }
+      section > * {
+        min-width: 0;
+      }
+      h2,
+      small,
+      footer,
+      label {
+        font-size: clamp(15px, 1.78vw, 38px);
+        color: var(--muted);
+        letter-spacing: -0.016em;
+        font-weight: 550;
+      }
+      h2 {
+        margin-bottom: clamp(12px, 2.5vh, 36px);
+      }
+      p,
+      output {
+        display: block;
+        overflow-wrap: anywhere;
+      }
+      strong,
+      .large {
+        font-size: clamp(32px, 3.45vw, 82px);
+        font-weight: 570;
+        line-height: 1.07;
+        letter-spacing: -0.04em;
+      }
+      small {
+        display: block;
+        margin-top: 0.6em;
+        line-height: 1.4;
+        font-weight: 450;
+      }
+      footer {
+        margin-top: auto;
+        padding: 2vh var(--gap) 4vh;
+        font-size: clamp(14px, 1.51vw, 30px);
+        font-weight: 450;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 0.5em;
+        flex-wrap: wrap;
+        margin-top: 1em;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        letter-spacing: inherit;
+        color: inherit;
+        border: 0;
+        min-width: 0;
+        max-width: 100%;
+        background: #ffffff12;
+        font-size: clamp(16px, 1.56vw, 34px);
+        border-radius: 0.8em;
+        padding: 0.64em 1.1em;
+      }
+      button {
+        cursor: pointer;
+        display: inline-flex;
+        min-height: 44px;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45em;
+        border-radius: 999px;
+        font-weight: 550;
+        transition:
+          background 0.2s,
+          transform 0.15s;
+      }
+      button:hover {
+        background: #ffffff24;
+      }
+      button:active {
+        transform: scale(0.97);
+      }
+      button.primary {
+        background: var(--ink);
+        color: #0d1017;
+      }
+      button.primary:hover {
+        background: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 4px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 660px) {
+        h1 {
+          font-size: clamp(24px, 8vw, 32px);
+        }
+        header {
+          padding-top: 24px;
+          gap: 12px;
+        }
+        figure {
+          height: 36svh;
+          min-height: 230px;
+        }
+        section {
+          grid-template-columns: 1fr;
+          gap: 26px;
+        }
+        h2 {
+          margin-bottom: 10px;
+        }
+        footer {
+          padding-bottom: 24px;
+        }
+      }
+
+      figure {
+        background: radial-gradient(ellipse at 50% 47%, #202734 0%, #10141d 50%, #090a0e 87%);
+      }
+
+      figure::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          radial-gradient(ellipse 45% 46% at 0% 0%, #05071180, transparent),
+          radial-gradient(ellipse 32% 45% at 100% 0%, #05071175, transparent),
+          linear-gradient(180deg, #090a0e40, transparent 38%, transparent 78%, #090a0e),
+          radial-gradient(ellipse 58% 101% at 53% 50%, transparent 26%, #090a0e22 76%, #090a0ef5 100%);
+      }
+
+      @media (max-width: 660px) {
+        figure::after {
+          background: linear-gradient(#090a0eae, transparent 36%, transparent 81%, #090a0e);
+        }
+      }
+
+      @media (orientation: portrait) and (min-width: 661px) {
+        body {
+          font-size: clamp(21px, 2.8vw, 44px);
+        }
+        h1 {
+          font-size: 6.2vw;
+        }
+        time {
+          font-size: 3.7vw;
+        }
+        header {
+          padding-top: 5vw;
+        }
+        h2,
+        small,
+        label,
+        footer {
+          font-size: clamp(18px, 2.35vw, 38px);
+        }
+        .large,
+        strong {
+          font-size: 4.7vw;
+        }
+        button,
+        input,
+        select,
+        textarea {
+          font-size: clamp(18px, 2.25vw, 36px);
+        }
+
+        figure {
+          height: 34svh;
+        }
+        section {
+          grid-template-columns: 1fr;
+          gap: 4svh;
+        }
+        h2 {
+          margin-bottom: 1.4svh;
+        }
+        .actions {
+          margin-top: 0.65em;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Review</h1>
+        <time id="clock"></time>
+      </header>
+      <figure><canvas id="visual" aria-hidden="true"></canvas></figure>
+      <section>
+        <div>
+          <h2>Request</h2>
+          <p class="large" id="question"></p>
+        </div>
+        <div>
+          <h2>Proposed change</h2>
+          <p id="detail"></p>
+          <div class="actions">
+            <button class="primary" id="yes">Approve</button>
+            <button id="no">Decline</button>
+          </div>
+        </div>
+      </section>
+      <footer role="status" id="status">Your agent will receive your decision.</footer>
+    </main>
+    <script type="application/json" id="input">
+      {}
+    </script>
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      const initial = JSON.parse($('input').textContent);
+      const api = window.portal;
+      const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      function tick() {
+        $('clock').textContent = now();
+      }
+      tick();
+      setInterval(tick, 1000);
+      function note(message) {
+        $('status').textContent = message;
+      }
+      async function finish(value) {
+        if (!api) {
+          note('Preview · ' + JSON.stringify(value).slice(0, 120));
+          return;
+        }
+        try {
+          await api.resolve(value);
+          note('Response sent.');
+          document.querySelectorAll('button,input,select,textarea').forEach((el) => (el.disabled = true));
+        } catch (error) {
+          note('No active request. Run the agent again.');
+        }
+      }
+
+      const canvas = $('visual'),
+        ctx = canvas.getContext('2d');
+      let seed;
+      function random() {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      }
+      function gradient(x, y, endX, endY, ...colors) {
+        const g = ctx.createLinearGradient(x, y, endX, endY);
+        colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+        return g;
+      }
+      function line(points, color, width = 1) {
+        ctx.beginPath();
+        for (const [x, y] of points) ctx.lineTo(x, y);
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.stroke();
+      }
+      function glow(x, y, r, color) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, color);
+        g.addColorStop(1, color.slice(0, 7) + '00');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+      function label(text, x, y, size = 13, color = '#e2e7ee', align = 'center') {
+        ctx.font = '500 ' + size + 'px system-ui';
+        ctx.textAlign = align;
+        ctx.fillStyle = color;
+        ctx.fillText(text, x, y);
+      }
+      function rect(x, y, width, height, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, width, height);
+      }
+      function sky(top, middle, bottom, horizon = 55) {
+        rect(-1300, -400, 2600, 800, gradient(0, -168, 0, horizon, top, middle, bottom));
+      }
+      function city(y, unit, dark, light, windows) {
+        for (let x = -780; x < 760; ) {
+          const width = (5 + random() * 13) * unit;
+          const h = (9 + random() ** 1.7 * 65) * unit;
+          const top = y - h;
+          rect(x, top, width, h + 2, dark);
+          rect(x, top, 1.2, h, light);
+          rect(x + width * 0.35, top - unit * 2, width * 0.46, unit * 2, dark);
+          if (random() < 0.32) rect(x + width * 0.65, top - unit * 8, 0.85, unit * 8, dark);
+          for (let j = 3; j < h - 2; j += unit * 4)
+            for (let k = 2; k < width - 1; k += unit * 3.6) {
+              if (random() < 0.36) rect(x + k, top + j, unit * 1.25, unit * 1.5, windows);
+            }
+          x += width + random() * unit;
+        }
+      }
+      function glass(x, y, width, height) {
+        rect(x, y, width, height, gradient(x, y, x + width, y + height, '#9eaecc3d', '#10162255', '#faf6ec12'));
+        line(
+          [
+            [x, y + height],
+            [x, y],
+            [x + width, y],
+          ],
+          '#d2e0f857',
+          1,
+        );
+      }
+
+      function paint() {
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight;
+        if (!w || !h) return;
+        const ratio = Math.min(devicePixelRatio, 2);
+        if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+          canvas.width = Math.round(w * ratio);
+          canvas.height = Math.round(h * ratio);
+        }
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        ctx.save();
+        const scale = Math.min(h / 300, w / 530);
+        ctx.translate(w * 0.5, h * (w < 660 ? 0.59 : 0.54));
+        ctx.scale(scale, scale);
+        seed = 349;
+
+        // Date blocks on a sunlit studio window.
+        sky('#19304a', '#ad7b6b', '#ffd690', -17);
+        glow(155, -52, 180, '#ffab5877');
+        city(69, 1.5, '#232a38', '#967462', '#ffddad8a');
+        const span = Math.min(135, (w / scale) * 0.118);
+        for (let k = -10; k < 11; k++) {
+          const x = (k - 0.5) * span;
+          glass(x, -183, span, 300);
+          rect(x, -212, 3, 390, '#0b111dad');
+        }
+        rect(-780, -180, 1560, 340, '#0a15229e');
+        if (calendar) {
+          const next = new Date();
+          next.setDate(next.getDate() + 8 - (next.getDay() || 7));
+          for (let n = 0; n < 7; n++) {
+            const x = (n - 3) * span,
+              day = new Date(next);
+            day.setDate(next.getDate() + n);
+            label(day.toLocaleDateString('en-US', { weekday: 'short' }), x, -24, 17, '#f1ede7');
+            label(day.getDate(), x, 13, 32, 'white');
+            if (n < 5) {
+              ctx.fillStyle = '#ffdbad';
+              ctx.beginPath();
+              ctx.roundRect(x - span * 0.4, 35, span * 0.8, 31, 7);
+              ctx.fill();
+              label('9–10', x, 56, 16, '#2c211e');
+            }
+          }
+        }
+
+        ctx.restore();
+      }
+      new ResizeObserver(() => paint()).observe(canvas);
+
+      const calendar =
+        (!initial.question || initial.question === 'Add five focus blocks?') &&
+        (!initial.detail || initial.detail === 'Next week · Monday to Friday, 9–10 AM');
+      $('question').textContent = initial.question ?? 'Add five focus blocks?';
+      $('detail').textContent =
+        initial.detail ?? (calendar ? 'Next week · Monday to Friday, 9–10 AM' : 'Awaiting your decision');
+      for (const approved of [true, false]) {
+        $(approved ? 'yes' : 'no').onclick = () =>
+          finish({ approved, id: initial.id ?? (calendar ? 'focus-week' : 'request') });
+      }
+    </script>
+  </body>
+</html>

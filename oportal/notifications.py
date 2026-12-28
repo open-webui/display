@@ -12,12 +12,15 @@ from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 from urllib.parse import urlsplit
 
 import httpx2
 from fastapi.sse import KEEPALIVE_COMMENT, ServerSentEvent, format_sse_event
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, SecretStr, TypeAdapter, ValidationError, field_validator
+
+if TYPE_CHECKING:
+    from .access import Grant
 
 
 def timestamp(value):
@@ -40,6 +43,10 @@ class EventFilter:
     keys: list[str]
     start: datetime | None
     end: datetime | None
+    grant: "Grant"
+
+    def visible(self, events):
+        return [e for e in events if self.grant.allows(e["viewer"]["id"])]
 
     def __post_init__(self):
         if self.start and self.end and self.end <= self.start:
@@ -187,7 +194,7 @@ class Notifications:
                     logging.warning("Webhook %d full, dropped %s", index, event["id"])
 
     def read(self, filters: EventFilter, cursor: str | None = None) -> EventPage:
-        batch = list(self.recent)
+        batch = filters.visible(self.recent)
         truncated = self.evicted_at is not None and (filters.start is None or filters.start <= self.evicted_at)
         if cursor:
             offset = next((i + 1 for i, item in enumerate(batch) if item["id"] == cursor), None)
@@ -211,15 +218,17 @@ class Notifications:
 
     def follow(self, filters: EventFilter, cursor: str | None) -> AsyncIterator[bytes]:
         # Take the first snapshot synchronously, before the response sends its headers.
-        if not cursor and not filters.start and not filters.end and self.recent:
-            cursor = self.recent[-1]["id"]
+        if not cursor and not filters.start and not filters.end and (visible := filters.visible(self.recent)):
+            cursor = visible[-1]["id"]
         return self._follow(filters, self.read(filters, cursor), self.wake)
 
     async def _follow(self, filters: EventFilter, page: EventPage, wake: asyncio.Event) -> AsyncIterator[bytes]:
-        while not self.closed:
+        while not self.closed and filters.grant.valid():
             if page.truncated:
                 yield format_sse_event(event="reset", id="", data_str='{"reason":"history truncated"}')
             for event in page.events:
+                if not filters.grant.valid():
+                    return
                 yield format_sse_event(event="statechange", id=event["id"], data_str=json.dumps(event))
             while not wake.is_set():
                 timeout = 15.0
@@ -232,18 +241,21 @@ class Notifications:
                 except TimeoutError:
                     if not filters.end or datetime.now(UTC) < filters.end:
                         yield KEEPALIVE_COMMENT
+            if not filters.grant.valid():
+                return
             wake = self.wake
             page = self.read(filters, page.last_event_id)
 
-    def subscribe(self, viewer: str | None, keys: list[str], last_id: str | None) -> AsyncIterator[ServerSentEvent]:
+    def subscribe(self, filters: EventFilter, last_id: str | None) -> AsyncIterator[ServerSentEvent]:
         # Record the cursor before sending HTTP headers. Readers share one bounded replay buffer.
-        cursor = last_id or (self.recent[-1]["id"] if self.recent else None)
-        return self.stream(viewer, keys, cursor)
+        visible = filters.visible(self.recent)
+        cursor = last_id or (visible[-1]["id"] if visible else None)
+        return self.stream(filters, cursor)
 
-    async def stream(self, viewer, keys, cursor):
-        while not self.closed:
+    async def stream(self, filters, cursor):
+        while not self.closed and filters.grant.valid():
             wake = self.wake
-            batch = list(self.recent)
+            batch = filters.visible(self.recent)
             if cursor:
                 start = next((i + 1 for i, item in enumerate(batch) if item["id"] == cursor), None)
                 if start is None:
@@ -254,6 +266,8 @@ class Notifications:
                     batch = batch[start:]
             for event in batch:
                 cursor = event["id"]
-                if selected := select(event, viewer, keys):
+                if not filters.grant.valid():
+                    return
+                if selected := select(event, filters.viewer, filters.keys):
                     yield ServerSentEvent(event="statechange", id=cursor, data=selected)
             await wake.wait()

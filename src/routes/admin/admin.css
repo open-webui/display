@@ -34,3 +34,50 @@
   .admin .tip.below::after { @apply top-full bottom-auto mt-1.5 mb-0; }
   .admin .tip:is(:focus-visible, :hover)::after { visibility: visible; transition: visibility 0s .35s; }
 }
+
+@layer components {
+  .admin .primary {
+    @apply h-7 rounded-lg bg-base-900 px-2.5 text-xs font-normal text-white hover:bg-black dark:bg-base-100 dark:text-base-900 dark:hover:bg-white;
+  }
+  .admin .secondary {
+    @apply h-7 rounded-lg px-2.5 text-xs font-normal text-base-600 hover:bg-base-100 hover:text-base-900 dark:text-base-400 dark:hover:bg-base-850 dark:hover:text-white;
+  }
+  .setting-row {
+    @apply -mx-2 flex min-h-8 items-center justify-between gap-2.5 rounded-lg px-2 text-xs text-base-800 transition-colors hover:bg-base-50 hover:text-base-900 dark:text-base-200 dark:hover:bg-base-850/50 dark:hover:text-white;
+  }
+  .setting-row label { @apply cursor-pointer; }
+  .setting-row .glyph { @apply text-base-600 dark:text-base-400; }
+  .admin .field {
+    @apply h-7 rounded-lg bg-black/[.035] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-base-300 dark:bg-white/[.045] dark:focus-visible:ring-base-600;
+  }
+}
+
+@layer components {
+  .admin input[type='search']::-webkit-search-cancel-button { appearance: none; }
+  .admin .nav-item {
+    @apply flex h-7.5 shrink-0 items-center gap-2 rounded-xl px-2 text-[13px] text-base-700 transition-colors hover:bg-base-100 aria-[current=page]:bg-black/[.045] dark:text-base-300 dark:hover:bg-base-900 dark:aria-[current=page]:bg-white/[.06];
+  }
+  .admin .nav-item .glyph { @apply size-3.5; }
+  .admin .panel {
+    @apply m-auto max-h-[calc(100dvh-1.5rem)] w-[26rem] max-w-[calc(100vw-1.5rem)] rounded-3xl bg-white px-4 pt-3 pb-4 text-[13px] text-base-900 shadow-xl backdrop:bg-black/45 dark:bg-base-900 dark:text-white dark:backdrop:bg-black/60;
+  }
+  .admin .popover {
+    @apply fixed inset-auto m-0 w-40 rounded-xl bg-white p-1 text-[13px] text-base-800 shadow-[0_3px_20px_rgb(0_0_0/0.13)] dark:bg-base-850 dark:text-white dark:shadow-xl;
+  }
+  .admin .crumb { @apply flex h-7 min-w-0 items-center gap-1.5 text-[13px] text-base-600 dark:text-base-400; }
+  .admin .crumb h1 { @apply truncate text-base-900 dark:text-white; }
+  .admin .crumb > .glyph { @apply size-3 text-base-400 dark:text-base-600; }
+  .admin .empty { @apply m-auto flex flex-col items-center gap-2 px-4 py-12 text-center text-xs text-base-600 dark:text-base-400; }
+  .admin .empty > .glyph { @apply mb-1 size-6 text-base-500; }
+  .admin .empty h2 { @apply text-sm font-medium text-base-900 dark:text-base-100; }
+  @media (prefers-reduced-motion: no-preference) {
+    .admin .panel[open] { animation: panel-in .18s cubic-bezier(.33,1,.68,1); }
+    @keyframes panel-in { from { opacity: 0; transform: translateY(-6px) scale(.97) } }
+  }
+}
+
+@layer components {
+  .admin .mode {
+    @apply flex h-6 items-center gap-1.5 rounded-md px-2 text-xs text-base-600 hover:text-base-900 aria-pressed:bg-white aria-pressed:text-base-900 aria-pressed:shadow-sm dark:text-base-400 dark:hover:text-white dark:aria-pressed:bg-base-800 dark:aria-pressed:text-white;
+  }
+}

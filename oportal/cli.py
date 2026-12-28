@@ -17,7 +17,7 @@ def server_options(command):
     command = click.option("--config", type=click.Path(exists=True, dir_okay=False, path_type=Path),
                            help="Use this TOML file instead of the user config.")(command)
     command = click.option("--admin-api-key", help="Optional server admin API key (or set PORTAL_ADMIN_API_KEY).")(command)
-    command = click.option("--api-key", help="API key (or set PORTAL_API_KEY).")(command)
+    command = click.option("--api-key", help="API key (PORTAL_API_KEY). Optional on servers with an admin key.")(command)
     command = click.option("--port", type=click.IntRange(0, 65535), help="Bind port (default 8000).")(command)
     return click.option("--host", help="Bind host (default 0.0.0.0).")(command)
 
@@ -104,7 +104,7 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
             raise click.UsageError("api_key must be a string.")
 
         saved = Path("portal.key")
-        if not api_key and not remote:
+        if not api_key and admin_api_key is None and not remote:
             if not saved.exists() and transport != "stdio":
                 with os.fdopen(os.open(saved, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
                     file.write(secrets.token_hex(32) + "\n")
@@ -115,8 +115,10 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
         raise click.ClickException(str(exc)) from exc
 
-    if not api_key or not api_key.strip():
+    if api_key is None and admin_api_key is None:
         raise click.UsageError("Set PORTAL_API_KEY or pass --api-key.")
+    if api_key is not None and not api_key.strip():
+        raise click.UsageError("The API key must not be blank.")
     if transport == "stdio":
         mcp_server.stdio((url or "http://127.0.0.1:8000").rstrip("/"), api_key)
         return
@@ -126,6 +128,8 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
     if not isinstance(host, str) or not host or type(port) is not int or not 0 <= port <= 65535:
         raise click.UsageError("Expected a host string and a port between 0 and 65535.")
 
+    if "require_approval" in settings:
+        os.environ.setdefault("PORTAL_REQUIRE_APPROVAL", str(settings["require_approval"]))
     if no_persist:
         os.environ["PORTAL_PERSIST"] = "0"
     if "webhooks" in settings and "PORTAL_WEBHOOKS" not in os.environ:
@@ -134,11 +138,13 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
         if not isinstance(admin_api_key, str) or not admin_api_key.strip() or admin_api_key == api_key:
             raise click.UsageError("The admin API key must be a non-empty string distinct from the API key.")
         os.environ["PORTAL_ADMIN_API_KEY"] = admin_api_key
-    os.environ["PORTAL_API_KEY"] = api_key
+    if api_key is not None:
+        os.environ["PORTAL_API_KEY"] = api_key
     from .main import PortalServer, app
 
     server = mcp_server.http_app() if transport else app
-    uvicorn_config = uvicorn.Config(server, host=host, port=port, proxy_headers=False)
+    proxies = os.getenv("PORTAL_FORWARDED_ALLOW_IPS", "")
+    uvicorn_config = uvicorn.Config(server, host=host, port=port, proxy_headers=bool(proxies), forwarded_allow_ips=proxies)
     try:
         PortalServer(uvicorn_config).run()
     except KeyboardInterrupt:

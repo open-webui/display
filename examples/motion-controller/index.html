@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Motion controller</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --ink: #f6f7fb;
+        --muted: #b1b5bd;
+        --accent: #aab8ff;
+        --gap: clamp(20px, 5vw, 110px);
+      }
+      body {
+        margin: 0;
+        background: #090a0e;
+        color: var(--ink);
+        font:
+          500 clamp(18px, 2.05vw, 44px)/1.27 -apple-system,
+          BlinkMacSystemFont,
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+        letter-spacing: -0.027em;
+      }
+      main {
+        min-height: 100svh;
+        display: flex;
+        flex-direction: column;
+        isolation: isolate;
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 20px;
+        position: absolute;
+        inset: 0 0 auto;
+        padding: clamp(22px, 5vh, 72px) var(--gap) 0;
+        z-index: 2;
+        pointer-events: none;
+        text-shadow: 0 2px 24px #0008;
+      }
+      h1,
+      h2,
+      p,
+      figure {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(32px, 4.75vw, 114px);
+        line-height: 1.05;
+        letter-spacing: -0.052em;
+        font-weight: 600;
+      }
+      time {
+        font-size: clamp(22px, 2.9vw, 76px);
+        letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums;
+      }
+      figure {
+        height: 49svh;
+        min-height: 220px;
+        position: relative;
+        overflow: hidden;
+      }
+      figure canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      section {
+        padding: 0 var(--gap) 3vh;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--gap);
+        align-items: start;
+      }
+      section > * {
+        min-width: 0;
+      }
+      h2,
+      small,
+      footer,
+      label {
+        font-size: clamp(15px, 1.78vw, 38px);
+        color: var(--muted);
+        letter-spacing: -0.016em;
+        font-weight: 550;
+      }
+      h2 {
+        margin-bottom: clamp(12px, 2.5vh, 36px);
+      }
+      p,
+      output {
+        display: block;
+        overflow-wrap: anywhere;
+      }
+      strong,
+      .large {
+        font-size: clamp(32px, 3.45vw, 82px);
+        font-weight: 570;
+        line-height: 1.07;
+        letter-spacing: -0.04em;
+      }
+      small {
+        display: block;
+        margin-top: 0.6em;
+        line-height: 1.4;
+        font-weight: 450;
+      }
+      footer {
+        margin-top: auto;
+        padding: 2vh var(--gap) 4vh;
+        font-size: clamp(14px, 1.51vw, 30px);
+        font-weight: 450;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 0.5em;
+        flex-wrap: wrap;
+        margin-top: 1em;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        letter-spacing: inherit;
+        color: inherit;
+        border: 0;
+        min-width: 0;
+        max-width: 100%;
+        background: #ffffff12;
+        font-size: clamp(16px, 1.56vw, 34px);
+        border-radius: 0.8em;
+        padding: 0.64em 1.1em;
+      }
+      button {
+        cursor: pointer;
+        display: inline-flex;
+        min-height: 44px;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45em;
+        border-radius: 999px;
+        font-weight: 550;
+        transition:
+          background 0.2s,
+          transform 0.15s;
+      }
+      button:hover {
+        background: #ffffff24;
+      }
+      button:active {
+        transform: scale(0.97);
+      }
+      button.primary {
+        background: var(--ink);
+        color: #0d1017;
+      }
+      button.primary:hover {
+        background: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 4px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 660px) {
+        h1 {
+          font-size: clamp(24px, 8vw, 32px);
+        }
+        header {
+          padding-top: 24px;
+          gap: 12px;
+        }
+        figure {
+          height: 36svh;
+          min-height: 230px;
+        }
+        section {
+          grid-template-columns: 1fr;
+          gap: 26px;
+        }
+        h2 {
+          margin-bottom: 10px;
+        }
+        footer {
+          padding-bottom: 24px;
+        }
+      }
+      canvas {
+        touch-action: none;
+        cursor: crosshair;
+      }
+
+      figure {
+        background: radial-gradient(ellipse at 50% 47%, #202734 0%, #10141d 50%, #090a0e 87%);
+      }
+
+      figure::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          radial-gradient(ellipse 45% 46% at 0% 0%, #05071180, transparent),
+          radial-gradient(ellipse 32% 45% at 100% 0%, #05071175, transparent),
+          linear-gradient(180deg, #090a0e52, transparent 35%, transparent 64%, #090a0e),
+          radial-gradient(ellipse 58% 101% at 53% 50%, transparent 26%, #090a0e75 76%, #090a0ef5 100%);
+      }
+
+      @media (max-width: 660px) {
+        figure::after {
+          background: linear-gradient(#090a0eae, transparent 36%, transparent 68%, #090a0e);
+        }
+      }
+
+      @media (orientation: portrait) and (min-width: 661px) {
+        body {
+          font-size: clamp(21px, 2.8vw, 44px);
+        }
+        h1 {
+          font-size: 6.2vw;
+        }
+        time {
+          font-size: 3.7vw;
+        }
+        header {
+          padding-top: 5vw;
+        }
+        h2,
+        small,
+        label,
+        footer {
+          font-size: clamp(18px, 2.35vw, 38px);
+        }
+        .large,
+        strong {
+          font-size: 4.7vw;
+        }
+        button,
+        input,
+        select,
+        textarea {
+          font-size: clamp(18px, 2.25vw, 36px);
+        }
+
+        figure {
+          height: 34svh;
+        }
+        section {
+          grid-template-columns: 1fr;
+          gap: 4svh;
+        }
+        h2 {
+          margin-bottom: 1.4svh;
+        }
+        .actions {
+          margin-top: 0.65em;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Tilt</h1>
+        <time id="clock"></time>
+      </header>
+      <figure><canvas id="visual" aria-hidden="true"></canvas></figure>
+      <section>
+        <div>
+          <h2>Pitch / roll</h2>
+          <p class="large" id="angles">0° / 0°</p>
+        </div>
+        <div>
+          <h2>Input</h2>
+          <div class="actions">
+            <button class="primary" id="enable">Use motion</button>
+            <button id="center">Center</button>
+          </div>
+          <small>Drag the level to try it manually.</small>
+        </div>
+      </section>
+      <footer role="status" id="status">Hold the phone flat, then tilt.</footer>
+    </main>
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      const api = window.portal;
+      const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      function tick() {
+        $('clock').textContent = now();
+      }
+      tick();
+      setInterval(tick, 1000);
+      function note(message) {
+        $('status').textContent = message;
+      }
+      async function publish(value) {
+        if (!api) return;
+        try {
+          await api.updateState({ tilt: value });
+        } catch (error) {
+          note(error.message);
+        }
+      }
+
+      const canvas = $('visual'),
+        ctx = canvas.getContext('2d');
+      let seed;
+      function random() {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      }
+      function gradient(x, y, endX, endY, ...colors) {
+        const g = ctx.createLinearGradient(x, y, endX, endY);
+        colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+        return g;
+      }
+      function area(points, color) {
+        ctx.beginPath();
+        for (const [x, y] of points) ctx.lineTo(x, y);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function line(points, color, width = 1) {
+        ctx.beginPath();
+        for (const [x, y] of points) ctx.lineTo(x, y);
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.stroke();
+      }
+      function oval(x, y, rx, ry, color, rotation = 0) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, rotation, 0, 2 * Math.PI);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function glow(x, y, r, color) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, color);
+        g.addColorStop(1, color.slice(0, 7) + '00');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+      function label(text, x, y, size = 13, color = '#e2e7ee', align = 'center') {
+        ctx.font = '500 ' + size + 'px system-ui';
+        ctx.textAlign = align;
+        ctx.fillStyle = color;
+        ctx.fillText(text, x, y);
+      }
+      function stars() {
+        for (let j = 0; j < 740; j++) {
+          const x = random() * 1500 - 750,
+            y = random() * 400 - 200;
+          oval(x, y, j % 19 ? 0.45 : 0.91, j % 19 ? 0.45 : 0.91, '#d8e7ff88');
+        }
+      }
+
+      function rect(x, y, width, height, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, width, height);
+      }
+      function sky(top, middle, bottom, horizon = 55) {
+        rect(-1300, -400, 2600, 800, gradient(0, -168, 0, horizon, top, middle, bottom));
+      }
+      function ridge(y, depth, phase, tone, light) {
+        const edge = [];
+        for (let x = -940; x < 940; x += 1.6) {
+          const a = x / depth + phase;
+          const v =
+            y -
+            depth *
+              (0.53 * Math.sin(a * 0.8) +
+                0.24 * Math.sin(a * 2) +
+                0.11 * Math.cos(a * 4.8) +
+                0.045 * Math.sin(a * 11) +
+                0.03 * Math.cos(a * 25)) +
+            random() * 1.6;
+          edge.push([x, v]);
+        }
+        area([...edge, [960, 450], [-960, 450]], tone);
+        for (let j = 2; j < edge.length; j++) {
+          const [x, v] = edge[j],
+            delta = edge[j - 1][1] - v;
+          if (delta < 0.12) continue;
+          const l = random() * depth * 0.42;
+          area(
+            [
+              [x, v],
+              [x + 2, v + 2],
+              [x - l * 0.64, v + l],
+            ],
+            light,
+          );
+        }
+      }
+
+      function paint() {
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight;
+        if (!w || !h) return;
+        const ratio = Math.min(devicePixelRatio, 2);
+        if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+          canvas.width = Math.round(w * ratio);
+          canvas.height = Math.round(h * ratio);
+        }
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        ctx.save();
+        const scale = Math.min(h / 300, w / 530);
+        ctx.translate(w * 0.5, h * (w < 660 ? 0.59 : 0.54));
+        ctx.scale(scale, scale);
+        seed = 349;
+
+        ctx.save();
+        ctx.rotate((roll * Math.PI) / 180);
+        ctx.translate(0, pitch);
+        sky('#061022', '#254160', '#eca37c', 0);
+        stars();
+        glow(141, -11, 171, '#ffbd774e');
+        oval(141, -19, 15, 15, '#ffe3c6');
+        ridge(8, 46, 3, '#795c60', '#ffdcb596');
+        ridge(17, 62, 8, '#443d50', '#ffbc9471');
+        ridge(52, 101, 4, '#23293d', '#cb9e955c');
+        ridge(83, 60, 1, '#121a2c', '#6888a42b');
+        line(
+          [
+            [-790, 0],
+            [790, 0],
+          ],
+          '#dfefffaa',
+          1,
+        );
+        for (let n = -3; n <= 3; n++) {
+          if (!n) continue;
+          line(
+            [
+              [-27, n * 28],
+              [27, n * 28],
+            ],
+            '#f5fbffad',
+          );
+          label(Math.abs(n) * 28, 44, n * 28 + 4, 12);
+        }
+        ctx.restore();
+        for (let j = -6; j <= 6; j++) {
+          const angle = (j * Math.PI) / 15;
+          const at = (r) => [r * Math.sin(angle), -r * Math.cos(angle)];
+          line([at(105), at(j % 3 ? 110 : 117)], '#ffffffd9', 1.25);
+        }
+        line(
+          [
+            [-137, 0],
+            [-36, 0],
+            [-20, 12],
+            [0, 0],
+            [20, 12],
+            [36, 0],
+            [137, 0],
+          ],
+          '#ffc875',
+          3,
+        );
+
+        ctx.restore();
+      }
+      new ResizeObserver(() => paint()).observe(canvas);
+      const changes = new MutationObserver(() => paint());
+      for (const id of ['angles']) changes.observe($(id), { childList: true, subtree: true, attributes: true });
+
+      let pitch = 0,
+        roll = 0,
+        enabled = false,
+        sent = 0;
+      function set(x, y) {
+        roll = Math.round(Math.max(-90, Math.min(90, x)));
+        pitch = Math.round(Math.max(-90, Math.min(90, y)));
+        $('angles').textContent = pitch + '° / ' + roll + '°';
+        clearTimeout(sent);
+        sent = setTimeout(() => publish({ pitch, roll }), 150);
+      }
+      let lastTime = 0;
+      function move(e) {
+        if (e.beta == null || e.gamma == null || Date.now() - lastTime < 200) return;
+        lastTime = Date.now();
+        note('Motion active');
+        set(e.gamma, e.beta);
+      }
+      function stop() {
+        removeEventListener('deviceorientation', move);
+        enabled = false;
+        $('enable').textContent = 'Use motion';
+        note('Drag to steer');
+      }
+      $('enable').onclick = async () => {
+        if (enabled) return stop();
+        try {
+          if (!window.DeviceOrientationEvent) throw Error('Motion unavailable. Drag instead.');
+          if (
+            DeviceOrientationEvent.requestPermission &&
+            (await DeviceOrientationEvent.requestPermission()) !== 'granted'
+          )
+            throw Error('Motion permission denied.');
+          addEventListener('deviceorientation', move);
+          enabled = true;
+          $('enable').textContent = 'Stop';
+          note('Waiting for motion. Drag if your device has no sensor.');
+        } catch (e) {
+          note(e.message);
+        }
+      };
+      $('center').onclick = () => {
+        stop();
+        set(0, 0);
+      };
+      function drag(e) {
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight;
+        stop();
+        set(((e.offsetX - w / 2) * 180) / w, ((e.offsetY - h * 0.56) * 180) / h);
+      }
+      canvas.onpointerdown = (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        drag(e);
+      };
+      canvas.onpointermove = (e) => {
+        if (canvas.hasPointerCapture(e.pointerId)) drag(e);
+      };
+      addEventListener('pagehide', stop);
+    </script>
+  </body>
+</html>

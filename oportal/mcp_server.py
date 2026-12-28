@@ -21,7 +21,7 @@ from pydantic import Field
 from starlette.applications import Starlette
 
 from .media import MediaRequest, MediaType
-from .notifications import EventFilter, EventPage, Timestamp
+from .notifications import EventPage, Timestamp
 from .trusted import OriginIsolation
 from .viewer import Target
 
@@ -32,15 +32,23 @@ def stdio(url: str, key: str) -> None:
 
 
 def http_app() -> Starlette:
-    from .main import (MAX_HTML_MB, MAX_UPLOAD_MIB, FileInfo, app, extensions, file_path, key_role,
-                       lifespan, media, notifications, save_file)
+    from .access import Grant, authenticate as lookup
+    from .main import (MAX_HTML_MB, MAX_UPLOAD_MIB, FileInfo, app, extensions, file_path, event_filter,
+                       lifespan, capture, notifications, save_file)
 
     class ApiKeyVerifier(TokenVerifier):
         async def verify_token(self, token: str) -> AccessToken | None:
-            role = key_role(token)
-            if not role:
+            grant = lookup(token)
+            if not grant:
                 return None
-            return AccessToken(token=token, client_id="portal", scopes=[role])
+            return AccessToken(token=token, client_id=grant.id or grant.role, scopes=[grant.role])
+
+    def caller(*, admin=False) -> Grant:
+        token = get_access_token()
+        grant = lookup(token.token) if token else None
+        if not grant or (admin and grant.role != "admin"):
+            raise ToolError("Admin API key required" if admin else "Invalid API key")
+        return grant
 
     async def authenticate(request):
         # The shared ASGI client must use the calling MCP session's permissions.
@@ -75,16 +83,18 @@ def http_app() -> Starlette:
         If truncated, refresh state with get_portal."""
         keys = [key] if isinstance(key, str) else key or []
         try:
-            filters = EventFilter(viewer, keys, start_time, end_time)
+            filters = event_filter(caller(), viewer, keys, start_time, end_time)
+        except HTTPException as exc:
+            raise ToolError(exc.detail) from None
         except ValueError as exc:
             raise ToolError(str(exc)) from None
         return notifications.read(filters, last_event_id)
 
     # Video has no inline MCP content type. Hold it only until the first read or expiry.
-    videos: dict[str, tuple[bytes, str]] = {}
+    videos: dict[str, tuple[bytes, str, Grant, str]] = {}
     video_slots = asyncio.Semaphore(4)
 
-    def discard_video(key: str) -> tuple[bytes, str] | None:
+    def discard_video(key: str):
         video = videos.pop(key, None)
         if video:
             video_slots.release()
@@ -93,9 +103,11 @@ def http_app() -> Starlette:
     @mcp.resource("portal://media/{key}")
     async def read_video(key: str) -> ResourceResult:
         """Read a captured video once within 60 seconds."""
-        video = discard_video(key)
-        if not video:
+        grant = caller()
+        video = videos.get(key)
+        if not video or grant != video[2] or not grant.allows(video[3]):
             raise ResourceError("Video unavailable or expired")
+        discard_video(key)
         return ResourceResult([ResourceContent(video[0], mime_type=video[1])])
 
     @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False})
@@ -111,7 +123,8 @@ def http_app() -> Starlette:
                 raise ToolError("Read outstanding video resources before requesting more")
             await video_slots.acquire()
         try:
-            body, mime = await media.capture(data)
+            grant = caller()
+            body, mime = await capture(grant, data)
         except BaseException as exc:
             if type == "video":
                 video_slots.release()
@@ -120,7 +133,7 @@ def http_app() -> Starlette:
             raise
         if type == "video":
             key = secrets.token_urlsafe(24)
-            videos[key] = (body, mime)
+            videos[key] = (body, mime, grant, data.viewer)
             asyncio.get_running_loop().call_later(60, discard_video, key)
             link = ResourceLink(uri=f"portal://media/{key}", name="video." + mime.split("/")[1],
                                 mimeType=mime, size=len(body))
@@ -138,6 +151,7 @@ def http_app() -> Starlette:
     Media = Annotated[str, Field(max_length=encoded_limit, description=f"Base64 data, up to {limit_mib} MiB decoded.")]
 
     def upload(name: str, data_base64: str, *, replace: bool) -> FileInfo:
+        caller(admin=True)
         data = base64.b64decode(data_base64, validate=True)
         if len(data) > limit:
             raise ValueError(too_large)
@@ -160,6 +174,7 @@ def http_app() -> Starlette:
     @mcp.tool
     def download_file(name: Filename) -> str:
         """Read a small media file as base64. Use HTTP for large files."""
+        caller(admin=True)
         with file_path(name).open("rb") as file:
             data = file.read(limit + 1)
         if len(data) > limit:

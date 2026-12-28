@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-28
+
+### Added
+
+- Approve and unpair browsers in Admin. Rename a viewer in Admin or on the viewer itself. Returning browsers reconnect automatically.
+- Create expiring API keys for one or more viewers. HTTP, MCP and event streams respect the same assignments.
+- Updated viewer settings and Admin dialogs with compact controls and light and dark themes.
+
+### Changed
+
+- **Viewer approval is on by default.** Approve existing browsers once after upgrading. Pairing works over HTTP. Camera and microphone access still requires HTTPS or localhost. Set `PORTAL_REQUIRE_APPROVAL=false` for open viewing on an isolated network.
+- Shared file management and attaching files to new pages require admin access. Paired viewers receive temporary media links.
+- Set only `PORTAL_ADMIN_API_KEY` to accept admin and scoped keys. Portal skips `portal.key` in this mode. Setting `PORTAL_API_KEY` alongside it enables agent access to every viewer.
+
 ## [0.3.2] - 2026-12-28
 
 ### Changed

@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Multi-room announcements</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --ink: #f6f7fb;
+        --muted: #b1b5bd;
+        --accent: #9ac9ff;
+        --gap: clamp(20px, 5vw, 110px);
+      }
+      body {
+        margin: 0;
+        background: #090a0e;
+        color: var(--ink);
+        font:
+          500 clamp(18px, 2.05vw, 44px)/1.27 -apple-system,
+          BlinkMacSystemFont,
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+        letter-spacing: -0.027em;
+      }
+      main {
+        min-height: 100svh;
+        display: flex;
+        flex-direction: column;
+        isolation: isolate;
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 20px;
+        position: absolute;
+        inset: 0 0 auto;
+        padding: clamp(22px, 5vh, 72px) var(--gap) 0;
+        z-index: 2;
+        pointer-events: none;
+        text-shadow: 0 2px 24px #0008;
+      }
+      h1,
+      h2,
+      p,
+      figure {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(32px, 4.75vw, 114px);
+        line-height: 1.05;
+        letter-spacing: -0.052em;
+        font-weight: 600;
+      }
+      time {
+        font-size: clamp(22px, 2.9vw, 76px);
+        letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums;
+      }
+      figure {
+        height: 49svh;
+        min-height: 220px;
+        position: relative;
+        overflow: hidden;
+      }
+      figure canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      section {
+        padding: 0 var(--gap) 3vh;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--gap);
+        align-items: start;
+      }
+      section > * {
+        min-width: 0;
+      }
+      h2,
+      small,
+      footer,
+      label {
+        font-size: clamp(15px, 1.78vw, 38px);
+        color: var(--muted);
+        letter-spacing: -0.016em;
+        font-weight: 550;
+      }
+      h2 {
+        margin-bottom: clamp(12px, 2.5vh, 36px);
+      }
+      p,
+      output {
+        display: block;
+        overflow-wrap: anywhere;
+      }
+      strong,
+      .large {
+        font-size: clamp(32px, 3.45vw, 82px);
+        font-weight: 570;
+        line-height: 1.07;
+        letter-spacing: -0.04em;
+      }
+      small {
+        display: block;
+        margin-top: 0.6em;
+        line-height: 1.4;
+        font-weight: 450;
+      }
+      footer {
+        margin-top: auto;
+        padding: 2vh var(--gap) 4vh;
+        font-size: clamp(14px, 1.51vw, 30px);
+        font-weight: 450;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 4px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 660px) {
+        h1 {
+          font-size: clamp(24px, 8vw, 32px);
+        }
+        header {
+          padding-top: 24px;
+          gap: 12px;
+        }
+        figure {
+          height: 39svh;
+          min-height: 230px;
+        }
+        section {
+          grid-template-columns: 1fr;
+          gap: 26px;
+        }
+        h2 {
+          margin-bottom: 10px;
+        }
+        footer {
+          padding-bottom: 24px;
+        }
+      }
+      body {
+        background: transparent;
+      }
+      main {
+        min-height: 0;
+        padding: 0 var(--gap) 5vh;
+        position: fixed;
+        inset: auto 0 0;
+        background: linear-gradient(transparent, #090a0ef5 52%);
+        padding-top: 14vh;
+      }
+      header {
+        position: static;
+        padding: 0;
+        align-items: center;
+      }
+      h1,
+      time {
+        color: #cbced8;
+        font-size: clamp(18px, 2vw, 42px);
+        letter-spacing: -0.025em;
+      }
+      figure,
+      footer {
+        display: none;
+      }
+      section {
+        display: block;
+        padding: 1.5vh 0 0;
+      }
+      #message {
+        font-size: clamp(26px, 4vw, 82px);
+        letter-spacing: -0.052em;
+        line-height: 1.1;
+      }
+      @media (display-mode: browser) {
+        body.demo {
+          background: #101218;
+        }
+      }
+
+      figure {
+        background: radial-gradient(ellipse at 50% 47%, #202734 0%, #10141d 50%, #090a0e 87%);
+      }
+
+      figure::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          linear-gradient(180deg, #090a0e52, transparent 35%, transparent 64%, #090a0e),
+          radial-gradient(ellipse 58% 101% at 53% 50%, transparent 26%, #090a0e75 76%, #090a0ef5 100%);
+      }
+
+      @media (max-width: 660px) {
+        figure {
+          height: 36svh;
+        }
+        figure::after {
+          background: linear-gradient(#090a0eae, transparent 36%, transparent 68%, #090a0e);
+        }
+      }
+      body.demo main {
+        min-height: 100svh;
+        position: relative;
+        padding-top: 0;
+      }
+      body.demo figure {
+        display: block;
+        margin: 0 calc(-1 * var(--gap)) 3vh;
+        height: 60svh;
+        order: -1;
+      }
+      body.demo header {
+        margin-top: auto;
+      }
+      body:not(.demo) main {
+        animation: reveal 0.45s ease-out;
+      }
+      @keyframes reveal {
+        from {
+          opacity: 0;
+          transform: translateY(12px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        body:not(.demo) main {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Announcement</h1>
+        <time id="clock"></time>
+      </header>
+      <figure><canvas id="visual" aria-hidden="true"></canvas></figure>
+      <section>
+        <div><p id="message"></p></div>
+      </section>
+      <footer role="status" id="status"></footer>
+    </main>
+    <script type="application/json" id="input">
+      {}
+    </script>
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      const initial = JSON.parse($('input').textContent);
+      const api = window.portal;
+      if (!api) document.body.classList.add('demo');
+      const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      function tick() {
+        $('clock').textContent = now();
+      }
+      tick();
+      setInterval(tick, 1000);
+
+      const message = String(initial.message ?? 'Dinner is ready.').slice(0, 220);
+      $('message').textContent = message;
+      if (api?.viewer?.id && window.speechSynthesis) {
+        const voice = new SpeechSynthesisUtterance(message);
+        voice.lang = initial.lang ?? 'en-US';
+        speechSynthesis.speak(voice);
+      }
+
+      const canvas = $('visual'),
+        ctx = canvas.getContext('2d');
+      let seed;
+      function random() {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      }
+      function gradient(x, y, endX, endY, ...colors) {
+        const g = ctx.createLinearGradient(x, y, endX, endY);
+        colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+        return g;
+      }
+      function oval(x, y, rx, ry, color, rotation = 0) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, rotation, 0, 2 * Math.PI);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function glow(x, y, r, color) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, color);
+        g.addColorStop(1, color.slice(0, 7) + '00');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+      function stars() {
+        for (let j = 0; j < 740; j++) {
+          const x = random() * 1500 - 750,
+            y = random() * 400 - 200;
+          oval(x, y, j % 19 ? 0.45 : 0.91, j % 19 ? 0.45 : 0.91, '#d8e7ff88');
+        }
+      }
+
+      function rect(x, y, width, height, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, width, height);
+      }
+      function sky(top, middle, bottom, horizon = 55) {
+        rect(-1300, -400, 2600, 800, gradient(0, -168, 0, horizon, top, middle, bottom));
+      }
+      function city(y, unit, dark, light, windows) {
+        for (let x = -780; x < 760; ) {
+          const width = (5 + random() * 13) * unit;
+          const h = (9 + random() ** 1.7 * 65) * unit;
+          const top = y - h;
+          rect(x, top, width, h + 2, dark);
+          rect(x, top, 1.2, h, light);
+          rect(x + width * 0.35, top - unit * 2, width * 0.46, unit * 2, dark);
+          if (random() < 0.32) rect(x + width * 0.65, top - unit * 8, 0.85, unit * 8, dark);
+          for (let j = 3; j < h - 2; j += unit * 4)
+            for (let k = 2; k < width - 1; k += unit * 3.6) {
+              if (random() < 0.36) rect(x + k, top + j, unit * 1.25, unit * 1.5, windows);
+            }
+          x += width + random() * unit;
+        }
+      }
+      function halo(x, y, size, color) {
+        glow(x, y, size, color + '77');
+        glow(x, y, size * 0.26, color + 'aa');
+        oval(x, y, 2.4, 2.4, '#fff9e6');
+      }
+      function paint() {
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight;
+        if (!w || !h) return;
+        const ratio = Math.min(devicePixelRatio, 2);
+        if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+          canvas.width = Math.round(w * ratio);
+          canvas.height = Math.round(h * ratio);
+        }
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        ctx.save();
+        const scale = Math.min(h / 300, w / 530);
+        ctx.translate(w * 0.5, h * (w < 660 ? 0.59 : 0.54));
+        ctx.scale(scale, scale);
+        seed = 349;
+
+        sky('#0b162e', '#443b5b', '#de9057', -12);
+        stars();
+        city(139, 2.8, '#161d2b', '#585467', '#f8c88799');
+        for (let n = -4; n <= 4; n++) {
+          const x = n * 145 - 71,
+            top = n === 0 ? -98 : -37 + Math.sin(n * 17) * 45;
+          rect(x, top, 138, 300, '#191f2d');
+          rect(x + 6, top - 4, 60, 5, '#2d3443');
+          for (let row = 0; row < 7; row++)
+            for (let k = 0; k < 3; k++) {
+              const a = x + 6 + k * 44,
+                b = top + 8 + row * 38;
+              const lit = random() > 0.67 || (n === 0 && row === 2);
+              rect(a, b, 39, 29, lit ? gradient(a, b, a + 39, b + 29, '#ffce84', '#734a46') : '#293246');
+              rect(a + 22, b, 2, 29, '#171f30');
+              if (lit) {
+                rect(a + 5, b + 19, 19, 10, '#211f28');
+                rect(a + 32, b + 14, 1, 15, '#1e1d29');
+                oval(a + 32, b + 14, 4, 2, '#141923');
+                glow(a + 12, b + 15, 39, '#ffba6c43');
+              }
+            }
+        }
+        for (let j = 0; j < 5; j++) {
+          ctx.beginPath();
+          ctx.arc(0, -9, 39 + j * 38, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255,231,172,' + (0.84 - 0.155 * j) + ')';
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+        }
+        halo(0, -8, 61, '#ffb257');
+
+        ctx.restore();
+      }
+      if (!api) new ResizeObserver(() => paint()).observe(canvas);
+    </script>
+  </body>
+</html>

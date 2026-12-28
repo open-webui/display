@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Doorbell</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --ink: #f6f7fb;
+        --muted: #b1b5bd;
+        --accent: #ffcb83;
+        --gap: clamp(20px, 5vw, 110px);
+      }
+      body {
+        margin: 0;
+        background: #090a0e;
+        color: var(--ink);
+        font:
+          500 clamp(18px, 2.05vw, 44px)/1.27 -apple-system,
+          BlinkMacSystemFont,
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+        letter-spacing: -0.027em;
+      }
+      main {
+        min-height: 100svh;
+        display: flex;
+        flex-direction: column;
+        isolation: isolate;
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 20px;
+        position: absolute;
+        inset: 0 0 auto;
+        padding: clamp(22px, 5vh, 72px) var(--gap) 0;
+        z-index: 2;
+        pointer-events: none;
+        text-shadow: 0 2px 24px #0008;
+      }
+      h1,
+      h2,
+      p,
+      figure {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(32px, 4.75vw, 114px);
+        line-height: 1.05;
+        letter-spacing: -0.052em;
+        font-weight: 600;
+      }
+      time {
+        font-size: clamp(22px, 2.9vw, 76px);
+        letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums;
+      }
+      figure {
+        height: 49svh;
+        min-height: 220px;
+        position: relative;
+        overflow: hidden;
+      }
+      figure canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      section {
+        padding: 0 var(--gap) 3vh;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--gap);
+        align-items: start;
+      }
+      section > * {
+        min-width: 0;
+      }
+      h2,
+      small,
+      footer,
+      label {
+        font-size: clamp(15px, 1.78vw, 38px);
+        color: var(--muted);
+        letter-spacing: -0.016em;
+        font-weight: 550;
+      }
+      h2 {
+        margin-bottom: clamp(12px, 2.5vh, 36px);
+      }
+      p,
+      output {
+        display: block;
+        overflow-wrap: anywhere;
+      }
+      strong,
+      .large {
+        font-size: clamp(32px, 3.45vw, 82px);
+        font-weight: 570;
+        line-height: 1.07;
+        letter-spacing: -0.04em;
+      }
+      small {
+        display: block;
+        margin-top: 0.6em;
+        line-height: 1.4;
+        font-weight: 450;
+      }
+      footer {
+        margin-top: auto;
+        padding: 2vh var(--gap) 4vh;
+        font-size: clamp(14px, 1.51vw, 30px);
+        font-weight: 450;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 0.5em;
+        flex-wrap: wrap;
+        margin-top: 1em;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        letter-spacing: inherit;
+        color: inherit;
+        border: 0;
+        min-width: 0;
+        max-width: 100%;
+        background: #ffffff12;
+        font-size: clamp(16px, 1.56vw, 34px);
+        border-radius: 0.8em;
+        padding: 0.64em 1.1em;
+      }
+      button {
+        cursor: pointer;
+        display: inline-flex;
+        min-height: 44px;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45em;
+        border-radius: 999px;
+        font-weight: 550;
+        transition:
+          background 0.2s,
+          transform 0.15s;
+      }
+      button:hover {
+        background: #ffffff24;
+      }
+      button:active {
+        transform: scale(0.97);
+      }
+      button.primary {
+        background: var(--ink);
+        color: #0d1017;
+      }
+      button.primary:hover {
+        background: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 4px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 660px) {
+        h1 {
+          font-size: clamp(24px, 8vw, 32px);
+        }
+        header {
+          padding-top: 24px;
+          gap: 12px;
+        }
+        figure {
+          height: 36svh;
+          min-height: 230px;
+        }
+        section {
+          grid-template-columns: 1fr;
+          gap: 26px;
+        }
+        h2 {
+          margin-bottom: 10px;
+        }
+        footer {
+          padding-bottom: 24px;
+        }
+      }
+      #visitorPhoto {
+        position: absolute;
+        inset: 10% 0 0;
+        margin: auto;
+        max-width: 100%;
+        height: 88%;
+        border-radius: 24px;
+      }
+
+      figure {
+        background: radial-gradient(ellipse at 50% 47%, #202734 0%, #10141d 50%, #090a0e 87%);
+      }
+
+      figure::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          radial-gradient(ellipse 45% 46% at 0% 0%, #05071180, transparent),
+          radial-gradient(ellipse 32% 45% at 100% 0%, #05071175, transparent),
+          linear-gradient(180deg, #090a0e52, transparent 35%, transparent 64%, #090a0e),
+          radial-gradient(ellipse 58% 101% at 53% 50%, transparent 26%, #090a0e75 76%, #090a0ef5 100%);
+      }
+      figure:has(img:not([hidden]))::after {
+        display: none;
+      }
+      figure:has(img:not([hidden])) canvas {
+        visibility: hidden;
+      }
+
+      @media (max-width: 660px) {
+        figure::after {
+          background: linear-gradient(#090a0eae, transparent 36%, transparent 68%, #090a0e);
+        }
+      }
+
+      @media (orientation: portrait) and (min-width: 661px) {
+        body {
+          font-size: clamp(21px, 2.8vw, 44px);
+        }
+        h1 {
+          font-size: 6.2vw;
+        }
+        time {
+          font-size: 3.7vw;
+        }
+        header {
+          padding-top: 5vw;
+        }
+        h2,
+        small,
+        label,
+        footer {
+          font-size: clamp(18px, 2.35vw, 38px);
+        }
+        .large,
+        strong {
+          font-size: 4.7vw;
+        }
+        button,
+        input,
+        select,
+        textarea {
+          font-size: clamp(18px, 2.25vw, 36px);
+        }
+
+        figure {
+          height: 34svh;
+        }
+        section {
+          grid-template-columns: 1fr;
+          gap: 4svh;
+        }
+        h2 {
+          margin-bottom: 1.4svh;
+        }
+        .actions {
+          margin-top: 0.65em;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Front door</h1>
+        <time id="clock"></time>
+      </header>
+      <figure>
+        <canvas id="visual" aria-hidden="true"></canvas>
+        <img id="visitorPhoto" hidden alt="Visitor" />
+      </figure>
+      <section>
+        <div>
+          <h2 id="location">Front entrance</h2>
+          <p class="large" id="visitor"></p>
+        </div>
+        <div>
+          <h2>Reply</h2>
+          <div class="actions">
+            <button id="ack" class="primary">On my way</button>
+            <button id="later">Leave a message</button>
+            <button aria-label="Replay" id="say">Replay</button>
+          </div>
+        </div>
+      </section>
+      <footer role="status" id="status"></footer>
+    </main>
+    <script type="application/json" id="input">
+      {}
+    </script>
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      const initial = JSON.parse($('input').textContent);
+      const api = window.portal;
+      const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      function tick() {
+        $('clock').textContent = now();
+      }
+      tick();
+      setInterval(tick, 1000);
+      function note(message) {
+        $('status').textContent = message;
+      }
+      async function finish(value) {
+        if (!api) {
+          note('Preview · ' + JSON.stringify(value).slice(0, 120));
+          return;
+        }
+        try {
+          await api.resolve(value);
+          note('Response sent.');
+          document.querySelectorAll('button,input,select,textarea').forEach((el) => (el.disabled = true));
+        } catch (error) {
+          note('No active request. Run the agent again.');
+        }
+      }
+
+      const canvas = $('visual'),
+        ctx = canvas.getContext('2d');
+      let seed;
+      function random() {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      }
+      function gradient(x, y, endX, endY, ...colors) {
+        const g = ctx.createLinearGradient(x, y, endX, endY);
+        colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+        return g;
+      }
+      function line(points, color, width = 1) {
+        ctx.beginPath();
+        for (const [x, y] of points) ctx.lineTo(x, y);
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.stroke();
+      }
+      function oval(x, y, rx, ry, color, rotation = 0) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, rotation, 0, 2 * Math.PI);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function glow(x, y, r, color) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, color);
+        g.addColorStop(1, color.slice(0, 7) + '00');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+      function stars() {
+        for (let j = 0; j < 740; j++) {
+          const x = random() * 1500 - 750,
+            y = random() * 400 - 200;
+          oval(x, y, j % 19 ? 0.45 : 0.91, j % 19 ? 0.45 : 0.91, '#d8e7ff88');
+        }
+      }
+
+      function rect(x, y, width, height, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, width, height);
+      }
+      function sky(top, middle, bottom, horizon = 55) {
+        rect(-1300, -400, 2600, 800, gradient(0, -168, 0, horizon, top, middle, bottom));
+      }
+      function city(y, unit, dark, light, windows) {
+        for (let x = -780; x < 760; ) {
+          const width = (5 + random() * 13) * unit;
+          const h = (9 + random() ** 1.7 * 65) * unit;
+          const top = y - h;
+          rect(x, top, width, h + 2, dark);
+          rect(x, top, 1.2, h, light);
+          rect(x + width * 0.35, top - unit * 2, width * 0.46, unit * 2, dark);
+          if (random() < 0.32) rect(x + width * 0.65, top - unit * 8, 0.85, unit * 8, dark);
+          for (let j = 3; j < h - 2; j += unit * 4)
+            for (let k = 2; k < width - 1; k += unit * 3.6) {
+              if (random() < 0.36) rect(x + k, top + j, unit * 1.25, unit * 1.5, windows);
+            }
+          x += width + random() * unit;
+        }
+      }
+      function arch(x, y, r, height, color) {
+        ctx.beginPath();
+        ctx.arc(x, y - height, r, Math.PI, 2 * Math.PI);
+        ctx.lineTo(x + r, y);
+        ctx.lineTo(x - r, y);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function branch(x, y, length, angle, depth, palette) {
+        const u = x + Math.sin(angle) * length,
+          v = y - Math.cos(angle) * length;
+        line(
+          [
+            [x, y],
+            [u, v],
+          ],
+          '#151c24',
+          Math.max(0.6, depth * 1.2),
+        );
+        if (depth > 0) {
+          branch(u, v, length * 0.78, angle + 0.18 + random() * 0.62, depth - 1, palette);
+          branch(u, v, length * 0.84, angle - 0.2 - random() * 0.51, depth - 1, palette);
+        } else
+          for (let n = 0; n < 26; n++) {
+            const j = u + random() * 44 - 22,
+              k = v + random() * 32 - 16;
+            oval(j, k, random() * 6 + 2, random() * 2.5 + 1, palette[n % palette.length], random() * 3);
+          }
+      }
+      function halo(x, y, size, color) {
+        glow(x, y, size, color + '77');
+        glow(x, y, size * 0.26, color + 'aa');
+        oval(x, y, 2.4, 2.4, '#fff9e6');
+      }
+      function paint() {
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight;
+        if (!w || !h) return;
+        const ratio = Math.min(devicePixelRatio, 2);
+        if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+          canvas.width = Math.round(w * ratio);
+          canvas.height = Math.round(h * ratio);
+        }
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        ctx.save();
+        const scale = Math.min(h / 300, w / 530);
+        ctx.translate(w * 0.5, h * (w < 660 ? 0.59 : 0.54));
+        ctx.scale(scale, scale);
+        seed = 349;
+
+        sky('#0c1833', '#46405a', '#e7a878', -46);
+        stars();
+        city(49, 0.91, '#1c2231', '#424057', '#ffbe67b0');
+        rect(-870, 48, 1740, 150, gradient(0, 48, 0, 133, '#403646', '#181621'));
+        for (let j = 0; j < 420; j++)
+          rect(random() * 1180 - 590, 49 + random() * 91, random() * 24, 0.8, '#ecb98522');
+        for (let n = -3; n <= 3; n++) {
+          const x = n * 196 - 94;
+          rect(x, -154, 189, 206, n === 0 ? '#3e3540' : '#272734');
+          for (let y = -144; y < 52; y += 7)
+            line(
+              [
+                [x, y],
+                [x + 189, y],
+              ],
+              '#171c2890',
+              1,
+            );
+          for (let row = 0; row < 2; row++)
+            for (let j = 0; j < 3; j++) {
+              const u = x + j * 57 + 37,
+                v = row * 96;
+              if (row && j === 1) continue;
+              arch(u, v - 68, 21, 36, '#161622');
+              arch(u, v - 70, 17, 34, random() > 0.5 ? '#efbb7b' : '#44455a');
+              rect(u - 1, v - 121, 2, 51, '#201f2d');
+              rect(u - 18, v - 102, 36, 3, '#201f2d');
+              rect(u - 23, v - 70, 46, 5, '#535062');
+            }
+          arch(x + 94, 45, 27, 63, '#171524');
+          arch(x + 94, 44, 21, 62, n === 0 ? '#ffc980' : '#493f47');
+          rect(x + 74, -18, 40, 62, n === 0 ? '#283944' : '#23232e');
+          rect(x + 79, -12, 30, 22, n === 0 ? '#f3b96a' : '#1b1f23');
+          for (let j = 0; j < 4; j++)
+            rect(x + 58 - 3 * j, 41 + j * 5, 72 + 6 * j, 5, j % 2 ? '#565365' : '#434252');
+        }
+        for (const x of [-136, 132, -364, 391]) {
+          branch(x, 74, 68, x > 0 ? 0.14 : -0.16, 5, ['#161c27', '#222432', '#45303a', '#594039']);
+        }
+        glow(0, 1, 88, '#ffc67961');
+        halo(31, 7, 32, '#ffcb76');
+        for (let j = 0; j < 160; j++)
+          rect(random() * 58 - 28, 64 + random() * 64, random() * 15, 1, '#ffbf7344');
+
+        ctx.restore();
+      }
+      new ResizeObserver(() => paint()).observe(canvas);
+
+      $('visitor').textContent = initial.visitor ?? 'Someone is at the door.';
+      if (initial.photo?.startsWith('https://')) {
+        $('visitorPhoto').src = initial.photo;
+        $('visitorPhoto').hidden = false;
+      }
+      function say() {
+        if (!window.speechSynthesis) return note('Speech unavailable on this browser.');
+        const speech = new SpeechSynthesisUtterance($('visitor').textContent);
+        speech.onerror = () => note('Tap the speaker to replay.');
+        speechSynthesis.speak(speech);
+      }
+      $('say').onclick = say;
+      $('ack').onclick = () => finish({ reply: 'coming' });
+      $('later').onclick = () => finish({ reply: 'message' });
+      if (api?.viewer?.id) say();
+    </script>
+  </body>
+</html>

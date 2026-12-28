@@ -81,6 +81,7 @@ def linked_files(content: str | None) -> set[str]:
 
 
 class Selection(BaseModel):
+    owner: str | None = None
     name: str = ""
     # Inheriting viewers can have their own data for the broadcast HTML.
     inherit: bool = False
@@ -160,13 +161,13 @@ class Display:
         self.write("current", selection)
         self.saved = True
 
-    def select(self, revision: int | None = None, screen: ScreenContent | None = None, *, inherit: bool = False):
+    def select(self, revision: int | None = None, screen: ScreenContent | None = None, *, inherit: bool = False, owner: str | None = None):
         if self.timer:
             self.timer.cancel()
             self.timer = None
         self.content = screen.content if screen else None
         self.files = linked_files(self.content)
-        self.selection = Selection(name=self.selection.name, inherit=inherit, revision=revision,
+        self.selection = Selection(name=self.selection.name, inherit=inherit, revision=revision, owner=owner,
                                    expires_at=time.time() + screen.duration if screen and screen.duration else None)
         self.persist()
 
@@ -194,14 +195,14 @@ class Display:
             self.memory[key] = saved
         self.history[key] = history_entry(key, created, saved)
 
-    def save(self, saved: SavedScreen, *, publish: bool) -> HistoryEntry:
+    def save(self, saved: SavedScreen, *, publish: bool, owner: str | None = None) -> HistoryEntry:
         live = self.selection.revision
         if not publish and LIMIT == 1 and live in self.history:
             raise HTTPException(409, "History needs room for both the live screen and a saved version")
         key = max(time.time_ns() // 1000, max(self.history, default=0) + 1)
         self.store(key, saved, time.time())
         if publish:
-            self.select(key, saved)
+            self.select(key, saved, owner=owner)
         elif self.viewer:
             self.persist()
         while len(self.history) > LIMIT:

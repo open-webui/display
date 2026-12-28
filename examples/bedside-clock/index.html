@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bedside clock</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --ink: #f6f7fb;
+        --muted: #b1b5bd;
+        --accent: #9ac9ff;
+        --gap: clamp(20px, 5vw, 110px);
+      }
+      body {
+        margin: 0;
+        background: #090a0e;
+        color: var(--ink);
+        font:
+          500 clamp(18px, 2.05vw, 44px)/1.27 -apple-system,
+          BlinkMacSystemFont,
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+        letter-spacing: -0.027em;
+      }
+      main {
+        min-height: 100svh;
+        display: flex;
+        flex-direction: column;
+        isolation: isolate;
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 20px;
+        position: absolute;
+        inset: 0 0 auto;
+        padding: clamp(22px, 5vh, 72px) var(--gap) 0;
+        z-index: 2;
+        pointer-events: none;
+        text-shadow: 0 2px 24px #0008;
+      }
+      h1,
+      h2,
+      p,
+      figure {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(32px, 4.75vw, 114px);
+        line-height: 1.05;
+        letter-spacing: -0.052em;
+        font-weight: 600;
+      }
+      time {
+        font-size: clamp(22px, 2.9vw, 76px);
+        letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums;
+      }
+      figure {
+        height: 49svh;
+        min-height: 220px;
+        position: relative;
+        overflow: hidden;
+      }
+      figure canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      section {
+        padding: 0 var(--gap) 3vh;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--gap);
+        align-items: start;
+      }
+      section > * {
+        min-width: 0;
+      }
+      h2,
+      small,
+      footer,
+      label {
+        font-size: clamp(15px, 1.78vw, 38px);
+        color: var(--muted);
+        letter-spacing: -0.016em;
+        font-weight: 550;
+      }
+      h2 {
+        margin-bottom: clamp(12px, 2.5vh, 36px);
+      }
+      p,
+      output {
+        display: block;
+        overflow-wrap: anywhere;
+      }
+      strong,
+      .large {
+        font-size: clamp(32px, 3.45vw, 82px);
+        font-weight: 570;
+        line-height: 1.07;
+        letter-spacing: -0.04em;
+      }
+      small {
+        display: block;
+        margin-top: 0.6em;
+        line-height: 1.4;
+        font-weight: 450;
+      }
+      footer {
+        margin-top: auto;
+        padding: 2vh var(--gap) 4vh;
+        font-size: clamp(14px, 1.51vw, 30px);
+        font-weight: 450;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 0.5em;
+        flex-wrap: wrap;
+        margin-top: 1em;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        letter-spacing: inherit;
+        color: inherit;
+        border: 0;
+        min-width: 0;
+        max-width: 100%;
+        background: #ffffff12;
+        font-size: clamp(16px, 1.56vw, 34px);
+        border-radius: 0.8em;
+        padding: 0.64em 1.1em;
+      }
+      button {
+        cursor: pointer;
+        display: inline-flex;
+        min-height: 44px;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45em;
+        border-radius: 999px;
+        font-weight: 550;
+        transition:
+          background 0.2s,
+          transform 0.15s;
+      }
+      button:hover {
+        background: #ffffff24;
+      }
+      button:active {
+        transform: scale(0.97);
+      }
+      button.primary {
+        background: var(--ink);
+        color: #0d1017;
+      }
+      button.primary:hover {
+        background: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      input,
+      textarea {
+        width: 100%;
+        margin-top: 0.35em;
+      }
+      input::placeholder,
+      textarea::placeholder {
+        color: #9a9ca5;
+      }
+      input[type='range'],
+      input[type='checkbox'] {
+        accent-color: var(--accent);
+      }
+      input[type='checkbox'] {
+        width: 1.2em;
+        height: 1.2em;
+        margin: 0 0.6em 0 0;
+        vertical-align: middle;
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 4px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 660px) {
+        h1 {
+          font-size: clamp(24px, 8vw, 32px);
+        }
+        header {
+          padding-top: 24px;
+          gap: 12px;
+        }
+        figure {
+          height: 36svh;
+          min-height: 230px;
+        }
+        section {
+          grid-template-columns: 1fr;
+          gap: 26px;
+        }
+        h2 {
+          margin-bottom: 10px;
+        }
+        footer {
+          padding-bottom: 24px;
+        }
+      }
+      header {
+        display: none;
+      }
+      figure {
+        height: 62svh;
+        display: grid;
+        place-items: center;
+      }
+
+      .dim {
+        opacity: 0.25;
+      }
+      input {
+        width: auto;
+        margin: 0;
+      }
+
+      figure {
+        background: radial-gradient(ellipse at 50% 47%, #202734 0%, #10141d 50%, #090a0e 87%);
+      }
+
+      figure::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          linear-gradient(180deg, #090a0e40, transparent 38%, transparent 62%, #090a0e),
+          radial-gradient(ellipse 58% 101% at 53% 50%, transparent 26%, #090a0e75 76%, #090a0ef5 100%);
+      }
+
+      #big {
+        z-index: 1;
+      }
+      @media (max-width: 660px) {
+        figure::after {
+          background: linear-gradient(#090a0eae, transparent 36%, transparent 68%, #090a0e);
+        }
+      }
+
+      figure canvas {
+        position: absolute;
+        inset: 0;
+      }
+      #big {
+        position: relative;
+        font-size: min(24vw, 38vh);
+        font-variant-numeric: tabular-nums;
+        padding-right: 0.06em;
+        letter-spacing: -0.06em;
+        line-height: 1;
+        font-weight: 470;
+        text-shadow: 0 4px 36px #090a0ea3;
+        color: #ffedd2;
+      }
+      @media (max-width: 660px) {
+        figure {
+          height: 44svh;
+        }
+        #big {
+          font-size: 29vw;
+        }
+      }
+
+      @media (orientation: portrait) and (min-width: 661px) {
+        body {
+          font-size: clamp(21px, 2.8vw, 44px);
+        }
+        h1 {
+          font-size: 6.2vw;
+        }
+        time {
+          font-size: 3.7vw;
+        }
+        header {
+          padding-top: 5vw;
+        }
+        h2,
+        small,
+        label,
+        footer {
+          font-size: clamp(18px, 2.35vw, 38px);
+        }
+        .large,
+        strong {
+          font-size: 4.7vw;
+        }
+        button,
+        input,
+        select,
+        textarea {
+          font-size: clamp(18px, 2.25vw, 36px);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Bedside</h1>
+        <time id="clock"></time>
+      </header>
+      <figure>
+        <canvas id="visual" aria-hidden="true"></canvas>
+        <div id="big"></div>
+      </figure>
+      <section>
+        <div>
+          <h2 id="date"></h2>
+          <p id="message"></p>
+        </div>
+        <div>
+          <h2>Alarm</h2>
+          <div class="actions">
+            <input aria-label="Alarm time" id="alarm" type="time" value="07:00" />
+            <button id="arm" class="primary">Set alarm</button>
+            <button id="dim">Dim</button>
+          </div>
+        </div>
+      </section>
+      <footer role="status" id="status">Keep this screen awake for the alarm to sound.</footer>
+    </main>
+    <script type="application/json" id="input">
+      {}
+    </script>
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      const initial = JSON.parse($('input').textContent);
+      const api = window.portal;
+      const now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      function tick() {
+        $('clock').textContent = now();
+      }
+      tick();
+      setInterval(tick, 1000);
+      function note(message) {
+        $('status').textContent = message;
+      }
+      async function publish(value) {
+        if (!api) return;
+        try {
+          await api.updateState({ alarmStatus: value });
+        } catch (error) {
+          note(error.message);
+        }
+      }
+
+      let audio,
+        alarm = 0,
+        ringing = false,
+        interval;
+      function tone() {
+        const osc = audio.createOscillator(),
+          amp = audio.createGain(),
+          t = audio.currentTime;
+        osc.frequency.value = 660;
+        amp.gain.setValueAtTime(0.14, t);
+        amp.gain.exponentialRampToValueAtTime(0.001, t + 1);
+        osc.connect(amp).connect(audio.destination);
+        osc.start();
+        osc.stop(t + 1);
+      }
+      function render(d) {
+        $('message').textContent = d.message ?? 'Good night.';
+        if (d.time && !alarm) $('alarm').value = d.time;
+      }
+      render(initial);
+      if (api) api.ondata = render;
+      $('arm').onclick = async () => {
+        if (alarm || ringing) {
+          clearInterval(interval);
+          alarm = 0;
+          ringing = false;
+          window.speechSynthesis?.cancel();
+          $('arm').textContent = 'Set alarm';
+          $('alarm').disabled = false;
+          note('Alarm off');
+          publish('off');
+          return;
+        }
+        if (!$('alarm').value) return;
+        audio ??= new AudioContext();
+        await audio.resume();
+        const d = new Date(),
+          [hr, min] = $('alarm').value.split(':').map(Number);
+        d.setHours(hr, min, 0, 0);
+        if (+d <= Date.now()) d.setDate(d.getDate() + 1);
+        alarm = +d;
+        $('alarm').disabled = true;
+        $('arm').textContent = 'Cancel';
+        note('Alarm set for ' + $('alarm').value);
+        publish('armed');
+      };
+      $('dim').onclick = () => {
+        const dim = document.body.classList.toggle('dim');
+        $('dim').textContent = dim ? 'Brighten' : 'Dim';
+      };
+      function check() {
+        $('big').textContent = now();
+        $('date').textContent = new Date().toLocaleDateString('en-US', {
+          weekday: 'long',
+          month: 'long',
+          day: 'numeric',
+        });
+        if (alarm && Date.now() >= alarm) {
+          alarm = 0;
+          ringing = true;
+          document.body.classList.remove('dim');
+          $('dim').textContent = 'Dim';
+          $('arm').textContent = 'Stop';
+          note('Alarm ringing');
+          tone();
+          interval = setInterval(tone, 2000);
+          publish('ringing');
+          if (window.speechSynthesis)
+            speechSynthesis.speak(new SpeechSynthesisUtterance($('message').textContent));
+        }
+      }
+      check();
+      setInterval(check, 500);
+
+      const canvas = $('visual'),
+        ctx = canvas.getContext('2d');
+      let seed;
+      function random() {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      }
+      function gradient(x, y, endX, endY, ...colors) {
+        const g = ctx.createLinearGradient(x, y, endX, endY);
+        colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+        return g;
+      }
+      function area(points, color) {
+        ctx.beginPath();
+        for (const [x, y] of points) ctx.lineTo(x, y);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function oval(x, y, rx, ry, color, rotation = 0) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, rotation, 0, 2 * Math.PI);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      function glow(x, y, r, color) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, color);
+        g.addColorStop(1, 'transparent');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+      function mountains(y, height, color, phase) {
+        const edge = [];
+        for (let x = -850; x <= 850; x += 2) {
+          const n = x / height + phase;
+          const peak =
+            Math.sin(n * 0.66) +
+            0.42 * Math.cos(1.62 * n) +
+            0.19 * Math.sin(n * 4.2) +
+            0.09 * Math.cos(n * 9) +
+            0.06 * Math.sin(n * 19);
+          edge.push([x, y + height * peak * 0.45 + random() * 1.5]);
+        }
+        area([...edge, [850, 400], [-850, 400]], color);
+      }
+      function stars() {
+        for (let j = 0; j < 740; j++) {
+          const x = random() * 1500 - 750,
+            y = random() * 400 - 200;
+          oval(x, y, j % 19 ? 0.45 : 0.91, j % 19 ? 0.45 : 0.91, '#d8e7ff88');
+        }
+      }
+      function paint() {
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight;
+        if (!w || !h) return;
+        const ratio = Math.min(devicePixelRatio, 2);
+        if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+          canvas.width = Math.round(w * ratio);
+          canvas.height = Math.round(h * ratio);
+        }
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        ctx.save();
+        const scale = Math.min(h / 300, w / 530);
+        ctx.translate(w * 0.5, h * (w < 660 ? 0.59 : 0.54));
+        ctx.scale(scale, scale);
+        seed = 349;
+
+        ctx.fillStyle = gradient(0, -166, 0, 107, '#0a0c17', '#202336', '#655065', '#c08a62');
+        ctx.fillRect(-900, -209, 1800, 520);
+        stars();
+        glow(211, -102, 128, '#ffdb9e55');
+        oval(211, -102, 21, 21, '#fee6c0');
+        oval(201, -107, 20, 20, '#35303e');
+        mountains(48, 46, '#4e4659', 80);
+        mountains(76, 45, '#272737', 4);
+        mountains(107, 60, '#10121e', 70);
+
+        ctx.restore();
+      }
+      new ResizeObserver(paint).observe(canvas);
+    </script>
+  </body>
+</html>

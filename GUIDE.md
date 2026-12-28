@@ -2,24 +2,36 @@
 
 [Quickstart](README.md) · [API reference](http://localhost:8000/docs) · [Changelog](CHANGELOG.md)
 
-The examples assume `PORTAL_URL` is the server URL and `PORTAL_API_KEY` is its API key. Keep the server on a trusted LAN or VPN. Anyone who can reach it can see broadcasts and media linked from live screens. Viewer names are self-reported. Use a known viewer ID for targeted content.
+The examples use `PORTAL_URL` for the server and `PORTAL_API_KEY` for the caller’s [API key](#api-keys).
+
+## Viewer pairing
+
+Open Portal on the device. In [Admin → Viewers](http://localhost:8000/admin), compare the six digits on screen, keep or edit the suggested name and click **Approve**. There’s nothing to type on the device. Requests expire after five minutes and refresh automatically. Use **Deny** for an unexpected request.
+
+- Before approval the browser can only see the pairing screen. A paired browser reconnects using an HTTP-only cookie. Tabs in the same browser profile share the viewer. Clearing site data requires approval again.
+- In **Viewer settings**, edit **Viewer name** and choose **Save**. A paired browser can rename only itself. In **Admin → Viewers**, choose **⋯ → Rename**, enter the new name and select **Save**. Press Escape to cancel.
+- The name updates across connected tabs and Admin. Saved screens and API key assignments stay with the viewer ID. **Unpair** disconnects the browser and removes it from all keys. Its saved library stays in Admin.
+- Upgrading from 0.3 requires one approval per browser. Keep its site data and the server’s history directory to restore the old library when prompted.
+- On a trusted network, open `http://<server-ip>:8000` to pair and display content. HTTP sends viewer cookies and content in cleartext. Use HTTPS on shared networks and for camera or microphone access outside localhost. Switching from HTTP to HTTPS requires pairing again.
+- Behind a TLS proxy, preserve `Host`, set `X-Forwarded-Proto: https` and set `PORTAL_FORWARDED_ALLOW_IPS` to the trusted proxy IP addresses. Use a dedicated hostname for Portal.
+- For an isolated kiosk network, `PORTAL_REQUIRE_APPROVAL=false` enables open viewing and stores viewer names locally. Anyone who can reach the server can then receive broadcasts and linked media. Scoped keys alone cannot protect open viewers.
 
 ## Screens and overlays
 
-Opening Portal makes the browser ready to display screens and overlays, even if an older version saved `screen: false`. Send `{"content":"<h1>Hello, room.</h1>"}` to `POST /portal` or MCP `set_portal`. Add `"duration":10` to clear after ten seconds, or send `{"content":null}` to clear immediately. Manage saved screens in [Admin](http://localhost:8000/admin) with your [API key](#api-keys).
+Send `{"content":"<h1>Hello, room.</h1>"}` to `POST /portal` or MCP `set_portal`. Add `"duration":10` to clear after ten seconds, or send `{"content":null}` to clear immediately. Manage saved screens in [Admin](http://localhost:8000/admin) with your [API key](#api-keys).
 
 - `GET /portal` or `get_portal` lists connected viewers, capabilities, active overlay IDs and state. Use `viewer` to inspect one viewer's screen and data.
-- Add `"viewer":"Kitchen"` to target a unique name or use its public ID. Portal remembers each browser by ID, even after a rename. Clearing browser storage gives it a new identity. Duplicate tabs get temporary IDs.
-- Omit `viewer` to replace or clear **all screens**, including saved offline screens. The broadcast becomes the default for new connections. A targeted clear or expiry leaves just that viewer blank until its next screen or broadcast.
+- Add `"viewer":"Kitchen"` to target a unique name or use its public ID. Portal remembers each browser by ID, even after a rename.
+- Omit `viewer` to replace or clear **all authorized screens**, including offline viewers. Only an unrestricted key or an admin can change the default for new connections. A targeted clear or expiry leaves just that viewer blank until its next screen or broadcast.
 - Overlays appear above the screen, accept no clicks and leave the underlying page running. They only go to connected viewers. The default lifetime is 10 seconds. Set `duration` to zero to keep one until stopped, replaced or disconnected.
 
 ### Saved screens
 
 Portal restores each viewer’s screen and latest `portal.data` after a reload or restart. Timers keep their original deadlines. You can update a saved viewer while it is offline. Its `get_portal` response has an empty `viewers` list until it reconnects. An unknown viewer returns `404` and an ambiguous name returns `409`.
 
-In [Admin](http://localhost:8000/admin), choose **All screens** for the broadcast library or select a viewer for its own history. A viewer following the broadcast shows that screen as a read-only preview. Publishing a broadcast replaces individual screens and resets data while keeping their histories.
+In [Admin](http://localhost:8000/admin), choose **All viewers** under **Saved screens** for the broadcast library or select a viewer for its own history. A viewer following the broadcast shows that screen as a read-only preview. Publishing a broadcast replaces individual screens and resets data while keeping their histories.
 
-Every history operation accepts the same optional `viewer` query parameter or MCP argument. Use the same viewer when listing, saving, reading, renaming, showing or deleting revisions. Omitting it selects only the broadcast library, including when clearing history. Showing a revision restarts its duration with fresh data.
+Every history operation accepts the same optional `viewer` query parameter or MCP argument. Use the same viewer when listing, saving, reading, renaming, showing or deleting revisions. Omitting it selects the broadcast library for unrestricted callers or the sole assigned library for a single-viewer key. Multi-viewer keys must select a viewer. Showing a revision restarts its duration with fresh data.
 
 ```sh
 curl "$PORTAL_URL/portal/history?viewer=Kitchen" -H "X-API-Key: $PORTAL_API_KEY"
@@ -123,7 +135,7 @@ Equivalent MCP arguments for `get_portal_events` are shown below.
 
 All filters are optional.
 
-- `viewer` selects a public ID or name. A name can match multiple viewers. HTTP also accepts `target` as an alias.
+- `viewer` selects a public ID or name. Use a stable ID to follow renames. HTTP also accepts `target` as an alias.
 - `key` selects top-level state keys. Repeat it in the URL or pass an array to MCP. Only matching keys appear in `changes`.
 - `start_time` is inclusive and `end_time` is exclusive. Use RFC 3339 timestamps with a timezone. Encode a positive offset's `+` as `%2B`. When both are supplied, the end must be later than the start.
 - `last_event_id` resumes after a previous page. Pass it with the same filters.
@@ -141,7 +153,7 @@ curl -N --fail -H "X-API-Key: $PORTAL_API_KEY" -H "Accept: text/event-stream" \
 
 SSE starts live by default. Supplying either time bound replays the retained portion of that window. The stream continues until `end_time` or disconnect. Resume with the last processed SSE `id` in the [Last-Event-ID header](https://html.spec.whatwg.org/multipage/server-sent-events.html#last-event-id). The same viewer, key and time filters apply. A `reset` event signals a gap before retained matches are replayed.
 
-Existing clients can continue using `/events?agent=true&target=Kitchen` with the API key. Public `/events` and `/events?viewer=true` streams remain separate from agent events. Keep the API key out of browser applications and URLs.
+Existing clients can continue using `/events?agent=true&target=Kitchen` with the API key. With pairing enabled, the legacy broadcast stream requires an admin key and `/events?viewer=true` requires a paired browser cookie. Keep the API key out of browser applications and URLs.
 
 ### Outgoing webhooks
 
@@ -155,7 +167,7 @@ viewer = "Kitchen"
 keys = ["speaking", "transcript"]
 ```
 
-Alternatively set `PORTAL_WEBHOOKS` to a JSON array of the same objects. It takes precedence over TOML. The optional `viewer` and `keys` filters work like SSE. Use HTTPS, or HTTP on loopback for development. Portal never follows redirects. Webhooks are off by default.
+Alternatively set `PORTAL_WEBHOOKS` to a JSON array of the same objects. It takes precedence over TOML. The optional `viewer` and `keys` filters work like SSE. Use HTTPS, or HTTP on loopback for development. Portal never follows redirects. Webhooks are off by default. They are configured independently of agent keys. Use viewer IDs to keep subscriptions tied to specific devices.
 
 Verify the raw POST body with the [Standard Webhooks specification](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md). Check the signed timestamp for freshness before accepting a delivery. The `Webhook-Id` matches the event ID. Return a 2xx response after queueing work. Each destination has a 64-event memory queue. Portal allows five seconds per attempt and retries network failures, 408, 429 and 5xx after one and two seconds. A full queue drops new deliveries. Shutdown discards pending work. Use SSE replay or read the latest state after an interruption.
 
@@ -188,7 +200,7 @@ Every application gets exactly seven members on `window.portal`.
 | `resolve(value)` | Complete a waiting request with JSON |
 | `reject(message)` | Fail a waiting request |
 
-Use native APIs for everything else. For example, upload a WAV or MP3 through `POST /files` or `create_file`, then play it on the default screen with `await new Audio('/files/announcement.mp3').play()`. Browser autoplay rules apply. A trusted document has its own origin. Use an absolute URL for media hosted elsewhere, including on the viewer host.
+Use native APIs for everything else. For example, as an administrator upload a WAV or MP3 through `POST /files` or `create_file`, then play it on the default screen with `await new Audio('/files/announcement.mp3').play()`. Browser autoplay rules apply. A trusted document has its own origin. Use an absolute URL for media hosted elsewhere, including on the viewer host.
 
 ## Trusted mode
 
@@ -211,7 +223,7 @@ For remote use, configure two HTTPS origins with **different hostnames** and rou
 ### Configure a viewer
 
 1. Open **Viewer settings** to select inputs. Open **Advanced → Permissions** to preconfigure the access trusted apps can request. Only supported controls appear. Trusted controls appear only when the server has a dedicated app origin. Camera, microphone and sensitive hardware preferences start off.
-2. Enable **Trusted mode** only for agents you trust, verify the app origin, and save. This lets **anyone with the API key** request trusted applications on this viewer.
+2. Enable **Trusted mode** only for agents you trust, verify the app origin, and save. This lets **every agent assigned to this viewer** request trusted applications on this viewer.
 3. Saving Trusted mode or access changes opens **Permissions** when controls are available. Choose a device or permission that needs approval and click **Authorize**. This runs the browser's own request inside the app origin. Camera and microphone tests briefly open the device. Pairing and other requests can require a user gesture, browser prompt, OS approval or a top-level document.
 4. An amber dot on the settings gear indicates an active trusted session. Open settings and click **Trusted** or turn off **Advanced → Trusted mode** to stop all trusted applications immediately. This takes effect even if you close settings without saving. Hiding, reloading or disconnecting the viewer ends the session. Trusted applications are never saved to screen history or automatically restarted.
 
@@ -275,9 +287,9 @@ Send the following HTML to `set_portal` with `viewer:"Kitchen"`, `trusted:true`,
 
 ## Camera and microphone
 
-Open the viewer on **HTTPS or localhost**. Choose **Viewer settings** (the gear), name the viewer and turn on the camera or microphone you want to share. Both switches default to off. Turning a device off preserves your selection. Enabling a device or changing it while enabled briefly opens it for a permission check. **Save** allows anyone with the API key to use the selected devices while the viewer tab is visible. These choices stay in this browser.
+Open the viewer on **HTTPS or localhost**. Choose **Viewer settings** (the gear) and turn on the camera or microphone you want to share. Both switches default to off. Turning a device off preserves your selection. Enabling a device or changing it while enabled briefly opens it for a permission check. **Save** allows agents with access to this viewer to use the selected devices while the viewer tab is visible. These choices stay in this browser.
 
-Use `GET /portal` or `get_portal` to see each viewer's name, public ID and enabled inputs. Use the ID to distinguish viewers with the same name. You can omit `viewer` when exactly one connected viewer has the required inputs.
+Use `GET /portal` or `get_portal` to see each viewer's name, public ID and enabled inputs. You can omit `viewer` when exactly one connected viewer has the required inputs.
 
 ```sh
 curl --fail "$PORTAL_URL/portal/media" -H "X-API-Key: $PORTAL_API_KEY" \
@@ -325,24 +337,55 @@ Run `npm ci && npm run build` with Node 22.12+, then `uv run oportal`.
 
 ### API keys
 
-By default, one API key grants full access. Set it with `--api-key`, `PORTAL_API_KEY` or `PORTAL_API_KEY_FILE`. To separate Admin access, set a different **admin API key** on the server.
+Keep your admin key private. In **Admin → API Keys**, select **Create key**, name the agent, select one or more viewers and optionally set an expiration. Copy the secret when it appears. Portal stores only its hash. You can edit assignments or revoke the key later.
 
-```sh
-oportal --api-key "$PORTAL_API_KEY" --admin-api-key "$PORTAL_ADMIN_API_KEY"
-```
+Use `X-API-Key` for HTTP or a bearer token for MCP. For stdio, pass `--api-key` or set `PORTAL_API_KEY` in the client environment. Each agent can see and operate its assigned viewers, including their history, data, state, events and enabled inputs. Agents sharing a viewer share those permissions. Only the viewer can enable camera, microphone or Trusted mode.
 
-Set the admin API key with `--admin-api-key`, `PORTAL_ADMIN_API_KEY` or `PORTAL_ADMIN_API_KEY_FILE`. Choose either a value or a file for each key. The TOML options are `api_key` and `admin_api_key`. Flags take precedence over environment variables, then TOML.
+| Request without `viewer` | Scoped key behavior |
+| --- | --- |
+| Show, clear or update data | Apply to assigned viewers only. Overlays reach connected viewers. |
+| `get_portal` | List assigned online viewers. Return screen and data only for a single assignment. |
+| History | Select the sole assigned viewer or return `409` when ambiguous. |
+| Capture or wait for a result | Require one eligible connected viewer. |
+| Poll or stream events | Return only events from assigned viewers. |
 
-- The admin API key grants full access, including Admin sign-in, deleting or clearing history, and replacing or deleting files.
-- The regular API key still operates all viewers, uses enabled inputs, reads events, manages screens and data, reads and saves revisions, and uploads new files. History limits still apply to new revisions.
+Unassigned viewers return `404`. Invalid, expired or revoked keys return `401`. Removing access stops the key’s active applications and captures on those viewers. Reconnect event streams after editing a key. Removing all assignments grants no viewer access.
 
-Use the chosen key in `X-API-Key` for HTTP or as the MCP bearer token. The stdio client uses `--api-key` or `PORTAL_API_KEY`. It never picks up the server’s admin API key automatically. Both keys respect viewer permissions.
+### Server keys
+
+| Server configuration | Access |
+| --- | --- |
+| Only `PORTAL_ADMIN_API_KEY` | Admin and scoped keys only. Portal ignores any existing `portal.key` and creates no new file. |
+| Both keys | `PORTAL_ADMIN_API_KEY` manages Admin. A distinct `PORTAL_API_KEY` operates every viewer. |
+| Only `PORTAL_API_KEY` | This key also signs in to Admin. |
+| Neither key | The CLI reads or creates `portal.key` for single-key access. |
+
+Only administrators can approve viewers, rename other viewers, manage keys, delete history and manage the shared file library. Publishing new HTML that references shared files requires an admin key. Viewer settings still apply to administrators.
+
+Use `--api-key`, `--admin-api-key`, the corresponding environment variables, or `PORTAL_API_KEY_FILE` and `PORTAL_ADMIN_API_KEY_FILE`. TOML options include `api_key`, `admin_api_key` and `require_approval`. Flags take precedence over environment variables, then TOML.
+
+### Management API
+
+Send the admin key in `X-API-Key`. These operations stay out of the agent tool list.
+
+| Operation | Request |
+| --- | --- |
+| List pending and paired viewers | `GET /admin/viewers` |
+| Approve a pending request | `POST /admin/viewers` with `{"id":"<request-id>","name":"Kitchen"}` |
+| Rename a viewer | `PATCH /admin/viewers/{id}` with `{"name":"Dining"}` |
+| Deny or unpair | `DELETE /admin/viewers/{id}` |
+| List key metadata | `GET /admin/keys` |
+| Issue a key | `POST /admin/keys` with `{"name":"Cooking agent","viewers":["<viewer-id>"],"expires_at":null}`. Copy `key` from the response. |
+| Edit a key | `PATCH /admin/keys/{id}` with any of `name`, `viewers` or `expires_at` (a future timestamp with timezone or null). |
+| Revoke a key | `DELETE /admin/keys/{id}` |
+
+The viewer starts with `POST /pairings` and an empty JSON object, then polls `GET /pairings/{id}` with the same cookie. The displayed digits help identify the browser. Only Admin can approve it.
 
 ### Storage and proxy
 
-Portal stores screens, live data and history under `PORTAL_DATA/history`. The history limit applies separately to each viewer and the broadcast library. Use `--no-persist` to keep these in memory until the server stops.
+Portal stores screens, live data and history under `PORTAL_DATA/history`. The history limit applies separately to each viewer and the broadcast library. Use `--no-persist` to keep these in memory until the server stops. Pairings and scoped key records still persist under `PORTAL_DATA/access`. Keep this directory private.
 
-If CORS blocks a public HTTPS feed, use `fetch('/proxy?url=' + encodeURIComponent(url))`. Restrict hosts with a comma-separated list or disable the proxy with `PORTAL_PROXY_ALLOWED_HOSTS=''`. Anyone who can reach Portal can read responses fetched with `PORTAL_PROXY_HEADERS`.
+If CORS blocks a public HTTPS feed, use `fetch('/proxy?url=' + encodeURIComponent(url))`. Restrict hosts with a comma-separated list or disable the proxy with `PORTAL_PROXY_ALLOWED_HOSTS=''`. With approval enabled, use literal quoted `/files/…` or `/proxy?…` paths so Portal can attach temporary access links to running sandboxed pages. Scoped agents cannot issue proxy links. Restrict proxy hosts carefully if you use `PORTAL_PROXY_HEADERS`. Protect access logs that contain temporary URLs.
 
 ```sh
 PORTAL_DATA=data/

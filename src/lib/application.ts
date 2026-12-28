@@ -4,6 +4,8 @@ export type Layer = {
   content: string;
   data: object | null;
   token: string;
+  fileAccess?: string;
+  proxyAccess?: string;
   trusted: boolean;
   id?: string;
   duration?: number;

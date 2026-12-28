@@ -1,40 +1,49 @@
 # Portal
 
-**Portal turns any browser into a physical interface for AI agents.**
+**Turn any browser into a screen, camera, and microphone for your AI agents.**
 
 Most rooms already have a phone, tablet, laptop, or TV that can run Portal. No dedicated hardware or native app required.
 
-## Run
+Finally, a job for that old tablet in your drawer. We have JARVIS at home.
+
+Connect to Open WebUI via MCP and ask.
+
+> Show my morning briefing in the kitchen.<br>
+> Put live departures by the front door.<br>
+> Turn this chat into a live project board on the office TV.
+
+[Explore the gallery](examples/index.html) · [Getting started](GUIDE.md)
+
+## Try Portal
+
+This command listens on all network interfaces. Use the demo keys only on an isolated network. Otherwise, replace both with your own [API keys](GUIDE.md#server-keys).
 
 ```sh
-uvx oportal@latest
+uvx oportal@latest --host 0.0.0.0 --admin-api-key open-sesame --api-key agent-007
 ```
 
-Open [localhost:8000](http://localhost:8000) or `http://<server-ip>:8000` on another device. Use a trusted LAN or VPN. Anyone who can reach Portal can see broadcasts and linked media.
+1. Scan the terminal QR code with a phone on the same Wi-Fi, or open [Portal](http://localhost:8000) on your computer. Leave the six-digit code on screen.
+2. On the computer, open [Admin](http://localhost:8000/admin) in a new tab and sign in with `open-sesame`.
+3. Under **Viewers**, find the matching code, name the browser `Kitchen` and click **Approve**.
 
-## Show a screen
-
-In another terminal, run this from the same directory.
+In a second terminal, use `agent-007` to send a message to Kitchen.
 
 ```sh
-export PORTAL_URL=http://localhost:8000
-export PORTAL_API_KEY="$(cat portal.key)"
-
-curl "$PORTAL_URL/portal" -H "X-API-Key: $PORTAL_API_KEY" \
-  --json '{"content":"<h1>Hello, room.</h1>"}'
+curl http://localhost:8000/portal -H "X-API-Key: agent-007" \
+  --json '{"viewer":"Kitchen","content":"<h1>Hello, Kitchen!</h1>"}'
 ```
 
-Omit `viewer` to show on all screens, or add `"viewer":"Kitchen"` to target one. [Admin](http://localhost:8000/admin) keeps each viewer’s [saved screens](GUIDE.md#saved-screens) separate.
+The Portal tab should now show **Hello, Kitchen!** Omit `viewer` to reach every screen the key can access.
 
 ## Camera and microphone
 
-**Both are off by default.** On HTTPS or localhost, open **Viewer settings**, name the viewer `Kitchen`, enable the camera and save. Anyone with the API key can use enabled inputs while the tab is visible.
+**Both are off by default and require [HTTPS or localhost](GUIDE.md#viewer-pairing).** In **Viewer settings**, enable the camera and save. Agents with access to Kitchen can now use it while the tab is visible.
 
 ```sh
-curl --fail "$PORTAL_URL/portal/media" -H "X-API-Key: $PORTAL_API_KEY" \
+curl --fail http://localhost:8000/portal/media -H "X-API-Key: agent-007" \
   --json '{"viewer":"Kitchen","type":"image"}' -o kitchen.jpg
 ```
 
-[Portal guide](GUIDE.md) · [API keys](GUIDE.md#api-keys) · [Browser API](GUIDE.md#browser-api) · [API reference](http://localhost:8000/docs) · [Upgrading from Display](GUIDE.md#upgrading-from-display) · [Changelog](CHANGELOG.md)
+[Portal guide](GUIDE.md) · [Examples](examples/README.md) · [API keys](GUIDE.md#api-keys) · [Browser API](GUIDE.md#browser-api) · [API reference](http://localhost:8000/docs) · [Upgrading from Display](GUIDE.md#upgrading-from-display) · [Changelog](CHANGELOG.md)
 
 [AGPL-3.0-only](LICENSE) © 2026 Open WebUI, Inc.

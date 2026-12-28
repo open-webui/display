@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Portal gallery</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        font:
+          500 15px/1.4 -apple-system,
+          BlinkMacSystemFont,
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+        letter-spacing: -0.018em;
+        background: #101114;
+        color: #f6f7f9;
+      }
+      body {
+        margin: 0;
+        padding: 4vh 4vw;
+        min-height: 100svh;
+        display: grid;
+        grid-template-columns: clamp(160px, 16vw, 240px) minmax(0, 1fr);
+        gap: 5vw;
+        align-items: center;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(20px, 1.8vw, 30px);
+        font-weight: 600;
+        letter-spacing: -0.045em;
+      }
+      h1 span {
+        color: #999ca4;
+        font-weight: 480;
+      }
+      nav {
+        display: grid;
+        gap: clamp(13px, 2.6vh, 32px);
+        margin-top: 3vh;
+        max-height: calc(87svh - 44px);
+        padding: 7px;
+        margin-inline: -7px;
+        overflow: auto;
+        scrollbar-width: thin;
+        scrollbar-color: #33363e transparent;
+        scroll-padding: 7px;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      nav a {
+        color: #a6a8b0;
+        font-size: 14px;
+        min-width: 0;
+      }
+      nav a:hover,
+      nav [aria-current] {
+        color: white;
+      }
+      nav a span {
+        display: block;
+        position: relative;
+        aspect-ratio: 16/9;
+        border-radius: 11px;
+        overflow: hidden;
+        background: #090a0e;
+        margin-bottom: 10px;
+        opacity: 0.68;
+        transition: opacity 0.2s;
+      }
+      nav a:hover span,
+      nav [aria-current] span {
+        opacity: 1;
+      }
+      nav [aria-current] span {
+        outline: 2px solid #eeeef1;
+        outline-offset: 3px;
+      }
+      nav iframe {
+        pointer-events: none;
+      }
+      main {
+        min-width: 0;
+        width: min(100%, 127vh);
+        margin-inline: auto;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 20px;
+      }
+      h2 {
+        font-size: clamp(26px, 2.7vw, 46px);
+        font-weight: 600;
+        letter-spacing: -0.05em;
+        line-height: 1.1;
+      }
+      #open {
+        background: #f3f4f7;
+        color: #111216;
+        border-radius: 40px;
+        padding: 10px 18px;
+        white-space: nowrap;
+        font-size: 14px;
+      }
+      #open:hover {
+        background: #cdd6e4;
+      }
+      #stage {
+        position: relative;
+        aspect-ratio: 16/9;
+        min-height: 540px;
+        width: 100%;
+        overflow: hidden;
+        border-radius: 18px;
+        background: #090a0e;
+      }
+      #stage iframe {
+        width: 100%;
+        height: 100%;
+      }
+      iframe {
+        display: block;
+        position: absolute;
+        inset: 0;
+        width: 1280px;
+        height: 720px;
+        transform-origin: top left;
+        border: 0;
+      }
+      p {
+        margin: 20px 0 10px;
+        color: #cbccd4;
+        font-size: clamp(15px, 1.23vw, 21px);
+      }
+      code {
+        font-size: 13px;
+        color: #aabbd1;
+        overflow-wrap: anywhere;
+      }
+      :focus-visible {
+        outline: 2px solid #a8c8ff;
+        outline-offset: 6px;
+      }
+      @media (max-width: 900px), (max-aspect-ratio: 1/1) {
+        body {
+          display: flex;
+          flex-direction: column;
+          align-items: stretch;
+          padding: 22px 5vw;
+          gap: 26px;
+        }
+        nav {
+          grid-auto-flow: column;
+          grid-auto-columns: clamp(112px, 34%, 174px);
+          gap: 3vw;
+          max-height: none;
+          margin-top: 18px;
+          scroll-snap-type: x proximity;
+          scrollbar-width: none;
+        }
+        nav a {
+          font-size: clamp(11px, 2.9vw, 15px);
+          letter-spacing: -0.03em;
+          scroll-snap-align: start;
+        }
+        nav a span {
+          border-radius: 8px;
+        }
+        main,
+        aside {
+          width: min(100%, 760px);
+          margin-inline: auto;
+        }
+        header {
+          margin-bottom: 15px;
+        }
+        #open {
+          font-size: 13px;
+          padding: 8px 13px;
+        }
+      }
+      @media (max-width: 735px) {
+        #stage {
+          aspect-ratio: auto;
+          height: clamp(740px, 90svh, 900px);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <h1>
+        Portal
+        <span>Gallery</span>
+      </h1>
+      <nav aria-label="Live examples"></nav>
+    </aside>
+    <main>
+      <header>
+        <h2></h2>
+        <a id="open" target="_blank" rel="noopener">Open app</a>
+      </header>
+      <div id="stage">
+        <iframe
+          sandbox="allow-scripts"
+          title="Live preview"
+          allow="camera 'none'; microphone 'none'; bluetooth 'none'; usb 'none'; serial 'none'"
+        ></iframe>
+      </div>
+      <p></p>
+      <code></code>
+    </main>
+    <script>
+      const examples = [
+        {
+          slug: 'morning-briefing',
+          title: 'Morning briefing',
+          summary: 'Put the forecast, top priority, appointments and a headline on one screen.',
+          command: 'python examples/morning-briefing/agent.py Kitchen',
+        },
+        {
+          slug: 'kitchen-assistant',
+          title: 'Kitchen assistant',
+          summary: 'Cook a recipe step by step, time each stage and request a camera check.',
+          command: 'python examples/kitchen-assistant/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'family-dashboard',
+          title: 'Family dashboard',
+          summary: 'Share a weekly schedule, reminders and a shopping list.',
+          command: 'python examples/family-dashboard/agent.py Kitchen',
+        },
+        {
+          slug: 'bedside-clock',
+          title: 'Bedside clock',
+          summary: 'Set a local alarm and hear a spoken briefing or a repeating chime.',
+          command: 'python examples/bedside-clock/agent.py Kitchen',
+        },
+        {
+          slug: 'photo-frame',
+          title: 'Photo frame',
+          summary: 'Rotate your own photos with captions and pause on a favorite.',
+          command: 'python examples/photo-frame/agent.py Kitchen',
+        },
+        {
+          slug: 'doorbell',
+          title: 'Doorbell',
+          summary: 'Announce a visitor and return an acknowledgement to the agent.',
+          command: 'python examples/doorbell/agent.py Kitchen --data \'{"visitor":"The delivery is here."}\'',
+        },
+        {
+          slug: 'room-occupancy',
+          title: 'Room occupancy',
+          summary: 'Count people locally and report stable changes.',
+          command: 'python examples/room-occupancy/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'object-detector',
+          title: 'Object detector',
+          summary: 'Identify everyday objects and report their names.',
+          command: 'python examples/object-detector/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'gesture-controls',
+          title: 'Gesture controls',
+          summary: 'Control a reading queue with hand gestures.',
+          command: 'python examples/gesture-controls/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'document-scanner',
+          title: 'Document scanner',
+          summary: 'Capture a page, read its text locally and review it before sharing.',
+          command: 'python examples/document-scanner/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'qr-scanner',
+          title: 'QR scanner',
+          summary: 'Read a QR code without opening its contents.',
+          command: 'python examples/qr-scanner/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'voice-assistant',
+          title: 'Voice assistant',
+          summary: 'Send a spoken or typed command and hear an agent reply.',
+          command: 'python examples/voice-assistant/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'live-translator',
+          title: 'Live translator',
+          summary: 'Show English and Spanish captions side by side.',
+          command: 'python examples/live-translator/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'sound-monitor',
+          title: 'Sound monitor',
+          summary: 'Detect loud peaks in a selected frequency band.',
+          command: 'python examples/sound-monitor/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'approval-terminal',
+          title: 'Approval terminal',
+          summary: 'Ask for an explicit yes or no and return the decision to the waiting agent.',
+          command:
+            'python examples/approval-terminal/agent.py Kitchen --data \'{"id":"focus-week","question":"Add five focus blocks?","detail":"Next week · Monday to Friday, 9–10 AM"}\'',
+        },
+        {
+          slug: 'interactive-forms',
+          title: 'Interactive forms',
+          summary: 'Collect a meal preference, headcount and optional note in a single response.',
+          command: 'python examples/interactive-forms/agent.py Kitchen',
+        },
+        {
+          slug: 'whiteboard',
+          title: 'Whiteboard',
+          summary: 'Draw with a pointer or stylus and send editable lines to the agent.',
+          command: 'python examples/whiteboard/agent.py Kitchen',
+        },
+        {
+          slug: 'quiz-tutor',
+          title: 'Quiz tutor',
+          summary: 'Answer a question and get a harder challenge or a hint based on the answer.',
+          command: 'python examples/quiz-tutor/agent.py Kitchen',
+        },
+        {
+          slug: 'presentation-controller',
+          title: 'Presentation controller',
+          summary: 'Drive a presentation on several viewers from one controller.',
+          command: 'python examples/presentation-controller/agent.py Kitchen Office',
+        },
+        {
+          slug: 'shopping-kiosk',
+          title: 'Shopping kiosk',
+          summary: 'Build a small order, calculate its total and send the basket to an agent.',
+          command: 'python examples/shopping-kiosk/agent.py Kitchen',
+        },
+        {
+          slug: 'bluetooth-sensor',
+          title: 'Bluetooth sensor',
+          summary: 'Read the battery level of a nearby Bluetooth Low Energy device.',
+          command: 'python examples/bluetooth-sensor/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'serial-monitor',
+          title: 'Serial monitor',
+          summary: 'Read newline-delimited values and send a line to a connected microcontroller.',
+          command: 'python examples/serial-monitor/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'environmental-monitor',
+          title: 'Environmental monitor',
+          summary: 'Plot temperature history, display humidity and report changes in the comfort band.',
+          command: 'python examples/environmental-monitor/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'motion-controller',
+          title: 'Motion controller',
+          summary: 'Steer a live level with your phone and send pitch and roll to the agent.',
+          command: 'python examples/motion-controller/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'barcode-inventory',
+          title: 'Barcode inventory',
+          summary: 'Scan barcodes or type product codes to count stock.',
+          command: 'python examples/barcode-inventory/agent.py Kitchen --watch',
+        },
+        {
+          slug: 'multi-room-announcements',
+          title: 'Multi-room announcements',
+          summary: 'Show a spoken, 12-second announcement over the current screens.',
+          command:
+            'python examples/multi-room-announcements/agent.py Kitchen Office --data \'{"message":"Dinner is ready."}\'',
+        },
+      ];
+
+      const featured = ['morning-briefing', 'family-dashboard', 'bedside-clock', 'live-translator'];
+      const nav = document.querySelector('nav');
+      const stage = document.querySelector('#stage');
+      const preview = stage.querySelector('iframe');
+      const resize = new ResizeObserver((entries) => {
+        for (const { target, contentRect } of entries) {
+          const frame = target.querySelector('iframe');
+          frame.style.transform = 'scale(' + contentRect.width / frame.offsetWidth + ')';
+        }
+      });
+      // Render the actual apps only while their thumbnails are near the viewport.
+      const visible = new IntersectionObserver(
+        (entries) => {
+          for (const { target, isIntersecting } of entries) {
+            if (!isIntersecting) {
+              resize.unobserve(target);
+              target.replaceChildren();
+            } else if (!target.firstChild) {
+              const frame = preview.cloneNode();
+              frame.title = target.parentElement.textContent;
+              frame.tabIndex = -1;
+              frame.src = target.dataset.src;
+              target.append(frame);
+              resize.observe(target);
+            }
+          }
+        },
+        { root: nav, rootMargin: '150px' },
+      );
+      const order = [
+        ...featured,
+        ...examples.map((item) => item.slug).filter((slug) => !featured.includes(slug)),
+      ];
+      for (const slug of order) {
+        const example = examples.find((item) => item.slug === slug);
+        const link = document.createElement('a');
+        link.href = '#' + slug;
+        const tile = document.createElement('span');
+        tile.inert = true;
+        tile.dataset.src = './' + slug + '/index.html';
+        link.append(tile, example.title);
+        nav.append(link);
+        visible.observe(tile);
+      }
+      function show() {
+        const current = examples.find((item) => item.slug === location.hash.slice(1)) ?? examples[0];
+        const url = './' + current.slug + '/index.html';
+        document.title = current.title + ' · Portal gallery';
+        document.querySelector('h2').textContent = current.title;
+        document.querySelector('p').textContent = current.summary;
+        document.querySelector('code').textContent = current.command;
+        document.querySelector('#open').href = url;
+        for (const a of nav.children) {
+          if (a.hash === '#' + current.slug) {
+            a.setAttribute('aria-current', 'page');
+            a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          } else a.removeAttribute('aria-current');
+        }
+        if (preview.getAttribute('src') !== url) preview.src = url;
+      }
+      addEventListener('hashchange', show);
+      show();
+    </script>
+  </body>
+</html>

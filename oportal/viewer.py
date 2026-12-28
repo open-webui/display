@@ -91,6 +91,9 @@ class Layer:
     data: dict | None = None
     trusted: bool = False
     token: str = field(default_factory=lambda: secrets.token_hex(16))
+    owner: str | None = None
+    file_token: bytes = field(default_factory=lambda: secrets.token_urlsafe(24).encode())
+    proxy_token: bytes | None = None
     data_version: int = 0
     state: dict = field(default_factory=dict)
     timer: asyncio.TimerHandle | None = None
@@ -256,6 +259,11 @@ class Session:
                 continue
             payload = {"content": layer.content, "data": layer.data, "token": layer.token,
                        "trusted": layer.trusted}
+            if layer.content and "/proxy?" in layer.content and not layer.owner:
+                layer.proxy_token = secrets.token_urlsafe(24).encode()
+                payload["proxyAccess"] = layer.proxy_token.decode()
+            if layer.files:
+                payload["fileAccess"] = layer.file_token.decode()
             if key is None:
                 yield ServerSentEvent(id=self.client, data=payload)
             else:
