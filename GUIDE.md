@@ -2,7 +2,7 @@
 
 [Quickstart](README.md) · [API reference](http://localhost:8000/docs) · [Changelog](CHANGELOG.md)
 
-The examples assume `PORTAL_URL` is the server URL and `PORTAL_KEY` is its API key. Keep the server on a trusted LAN or VPN. Anyone who can reach it can see broadcasts and media linked from live screens. Viewer names are self-reported. Use a known viewer ID for targeted content.
+The examples assume `PORTAL_URL` is the server URL and `PORTAL_API_KEY` is its API key. Keep the server on a trusted LAN or VPN. Anyone who can reach it can see broadcasts and media linked from live screens. Viewer names are self-reported. Use a known viewer ID for targeted content.
 
 ## Screens and overlays
 
@@ -22,8 +22,8 @@ In [Admin](http://localhost:8000/admin), choose **All screens** for the broadcas
 Every history operation accepts the same optional `viewer` query parameter or MCP argument. Use the same viewer when listing, saving, reading, renaming, showing or deleting revisions. Omitting it selects only the broadcast library, including when clearing history. Showing a revision restarts its duration with fresh data.
 
 ```sh
-curl "$PORTAL_URL/portal/history?viewer=Kitchen" -H "X-API-Key: $PORTAL_KEY"
-curl -X POST "$PORTAL_URL/portal/history/$REVISION_ID?viewer=Kitchen" -H "X-API-Key: $PORTAL_KEY"
+curl "$PORTAL_URL/portal/history?viewer=Kitchen" -H "X-API-Key: $PORTAL_API_KEY"
+curl -X POST "$PORTAL_URL/portal/history/$REVISION_ID?viewer=Kitchen" -H "X-API-Key: $PORTAL_API_KEY"
 ```
 
 ### Overlays
@@ -44,7 +44,7 @@ Update it without reloading. HTTP routing goes in the query string so arbitrary 
 
 ```sh
 curl "$PORTAL_URL/portal/data?viewer=Kitchen&overlay_id=timer" \
-  -H "X-API-Key: $PORTAL_KEY" --json '{"remaining":"4:32"}'
+  -H "X-API-Key: $PORTAL_API_KEY" --json '{"remaining":"4:32"}'
 ```
 
 The equivalent MCP arguments for `set_portal_data` are `{"viewer":"Kitchen","overlay_id":"timer","data":{"remaining":"4:32"}}`. Each update replaces `portal.data` and runs `portal.ondata`. Omit `overlay_id` to update the screen, or use an empty string for the unnamed overlay. Without a viewer, a data update reaches all matching layers and keeps their HTML. A targeted screen update can supply different data to one viewer even when it displays broadcast HTML. Overlays, trusted applications, pending results and `portal.state` stay in memory only.
@@ -104,7 +104,7 @@ Each changed top-level key carries its complete new value. A null value removes 
 `GET /portal/events` requires `X-API-Key` and returns JSON immediately. The read-only MCP tool `get_portal_events` returns the same page. Reading events leaves the buffer and viewer state unchanged.
 
 ```sh
-curl --fail -G "$PORTAL_URL/portal/events" -H "X-API-Key: $PORTAL_KEY" \
+curl --fail -G "$PORTAL_URL/portal/events" -H "X-API-Key: $PORTAL_API_KEY" \
   --data-urlencode viewer=Kitchen --data-urlencode key=transcript \
   --data-urlencode start_time=2026-12-28T00:00:00Z \
   --data-urlencode end_time=2026-12-28T00:05:00Z
@@ -135,7 +135,7 @@ Portal keeps the latest 128 changes across all viewers in memory. A restart clea
 ### Stream events over HTTP
 
 ```sh
-curl -N --fail -H "X-API-Key: $PORTAL_KEY" -H "Accept: text/event-stream" \
+curl -N --fail -H "X-API-Key: $PORTAL_API_KEY" -H "Accept: text/event-stream" \
   "$PORTAL_URL/portal/events?viewer=Kitchen&key=speaking&key=transcript"
 ```
 
@@ -280,7 +280,7 @@ Open the viewer on **HTTPS or localhost**. Choose **Viewer settings** (the gear)
 Use `GET /portal` or `get_portal` to see each viewer's name, public ID and enabled inputs. Use the ID to distinguish viewers with the same name. You can omit `viewer` when exactly one connected viewer has the required inputs.
 
 ```sh
-curl --fail "$PORTAL_URL/portal/media" -H "X-API-Key: $PORTAL_KEY" \
+curl --fail "$PORTAL_URL/portal/media" -H "X-API-Key: $PORTAL_API_KEY" \
   --json '{"viewer":"Kitchen","type":"video","duration":10,"audio":true}' -o kitchen-video
 ```
 
@@ -305,14 +305,14 @@ Requests require an API key. A disabled input or cancelled capture returns `403`
 uvx --from 'oportal[mcp]@latest' oportal mcp --transport streamable-http
 ```
 
-Connect to `$PORTAL_URL/mcp` with `Authorization: Bearer $PORTAL_KEY`. For stdio, omit `--transport streamable-http` and set `PORTAL_URL` and `PORTAL_KEY` in the client.
+Connect to `$PORTAL_URL/mcp` with `Authorization: Bearer $PORTAL_API_KEY`. For stdio, omit `--transport streamable-http` and set `PORTAL_URL` and `PORTAL_API_KEY` in the client.
 
 ## Docker on Linux
 
 ```sh
-export PORTAL_KEY="$(openssl rand -hex 32)"
+export PORTAL_API_KEY="$(openssl rand -hex 32)"
 docker run -d --pull=always --network host --restart unless-stopped \
-  -e PORTAL_KEY -v portal-data:/app/data ghcr.io/open-webui/portal:latest
+  -e PORTAL_API_KEY -v portal-data:/app/data ghcr.io/open-webui/portal:latest
 ```
 
 Use `:mcp` to include MCP.
@@ -325,18 +325,18 @@ Run `npm ci && npm run build` with Node 22.12+, then `uv run oportal`.
 
 ### API keys
 
-By default, one API key grants full access. Set it with `--api-key`, `PORTAL_KEY` or `PORTAL_KEY_FILE`. To separate Admin access, set a different **admin API key** on the server.
+By default, one API key grants full access. Set it with `--api-key`, `PORTAL_API_KEY` or `PORTAL_API_KEY_FILE`. To separate Admin access, set a different **admin API key** on the server.
 
 ```sh
-oportal --api-key "$AGENT_KEY" --admin-api-key "$ADMIN_KEY"
+oportal --api-key "$PORTAL_API_KEY" --admin-api-key "$PORTAL_ADMIN_API_KEY"
 ```
 
-You can also use `PORTAL_ADMIN_API_KEY` (alias `PORTAL_ADMIN_KEY`), `PORTAL_ADMIN_API_KEY_FILE` or `admin_api_key` in TOML. The flag takes precedence over the environment, then TOML. Leave the admin API key unset to keep single-key access.
+Set the admin API key with `--admin-api-key`, `PORTAL_ADMIN_API_KEY` or `PORTAL_ADMIN_API_KEY_FILE`. Choose either a value or a file for each key. The TOML options are `api_key` and `admin_api_key`. Flags take precedence over environment variables, then TOML.
 
 - The admin API key grants full access, including Admin sign-in, deleting or clearing history, and replacing or deleting files.
 - The regular API key still operates all viewers, uses enabled inputs, reads events, manages screens and data, reads and saves revisions, and uploads new files. History limits still apply to new revisions.
 
-Use the chosen key in `X-API-Key` for HTTP or as the MCP bearer token. The stdio client uses `--api-key` or `PORTAL_KEY`. It never picks up the server’s admin API key automatically. Both keys respect viewer permissions.
+Use the chosen key in `X-API-Key` for HTTP or as the MCP bearer token. The stdio client uses `--api-key` or `PORTAL_API_KEY`. It never picks up the server’s admin API key automatically. Both keys respect viewer permissions.
 
 ### Storage and proxy
 

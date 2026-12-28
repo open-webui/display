@@ -18,9 +18,9 @@ In another terminal, run this from the same directory.
 
 ```sh
 export PORTAL_URL=http://localhost:8000
-export PORTAL_KEY="$(cat portal.key)"
+export PORTAL_API_KEY="$(cat portal.key)"
 
-curl "$PORTAL_URL/portal" -H "X-API-Key: $PORTAL_KEY" \
+curl "$PORTAL_URL/portal" -H "X-API-Key: $PORTAL_API_KEY" \
   --json '{"content":"<h1>Hello, room.</h1>"}'
 ```
 
@@ -31,7 +31,7 @@ Omit `viewer` to show on all screens, or add `"viewer":"Kitchen"` to target one.
 **Both are off by default.** On HTTPS or localhost, open **Viewer settings**, name the viewer `Kitchen`, enable the camera and save. Anyone with the API key can use enabled inputs while the tab is visible.
 
 ```sh
-curl --fail "$PORTAL_URL/portal/media" -H "X-API-Key: $PORTAL_KEY" \
+curl --fail "$PORTAL_URL/portal/media" -H "X-API-Key: $PORTAL_API_KEY" \
   --json '{"viewer":"Kitchen","type":"image"}' -o kitchen.jpg
 ```
 

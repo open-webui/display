@@ -90,14 +90,14 @@ if not all(re.fullmatch(r"[a-z0-9]+", ext) for ext in allowed):
     raise RuntimeError("ALLOWED_EXTENSIONS must be a comma-separated list of file extensions")
 filename = re.compile(r"[\w-][\w .-]{0,119}\.(?:" + "|".join(allowed) + ")", re.I)
 
-KEY = os.environ.get("PORTAL_KEY", "").encode()
-if not KEY:
-    raise RuntimeError("Set PORTAL_KEY before starting Portal")
+API_KEY = os.getenv("PORTAL_API_KEY", "").encode()
+if not API_KEY:
+    raise RuntimeError("Set PORTAL_API_KEY before starting Portal")
 
-admin_key = os.getenv("PORTAL_ADMIN_API_KEY", os.getenv("PORTAL_ADMIN_KEY"))
-if admin_key is not None and (not admin_key.strip() or admin_key.encode() == KEY):
-    raise RuntimeError("The admin API key must be non-empty and distinct from PORTAL_KEY")
-ADMIN_API_KEY = admin_key.encode() if admin_key is not None else KEY
+admin_key = os.getenv("PORTAL_ADMIN_API_KEY")
+if admin_key is not None and (not admin_key.strip() or admin_key.encode() == API_KEY):
+    raise RuntimeError("The admin API key must be non-empty and distinct from PORTAL_API_KEY")
+ADMIN_API_KEY = admin_key.encode() if admin_key is not None else API_KEY
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="Portal API key or admin API key")
 notifications = Notifications(configuration(os.getenv("PORTAL_WEBHOOKS", "[]")))
@@ -131,7 +131,7 @@ def key_role(api_key: str) -> Literal["admin", "agent"] | None:
     value = api_key.encode()
     if secrets.compare_digest(value, ADMIN_API_KEY):
         return "admin"
-    if secrets.compare_digest(value, KEY):
+    if secrets.compare_digest(value, API_KEY):
         return "agent"
     return None
 
