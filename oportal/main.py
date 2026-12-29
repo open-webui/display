@@ -37,7 +37,7 @@ from .env import DATA_DIR as files, PERSIST as persist
 from .events import store_events
 from .internal import db as database
 from .media import FORMATS, MediaRequest, ViewerMedia
-from .models.stores import Attachments, StoreOperation, Stores
+from .models.stores import Attachment, Attachments, StoreOperation, Stores
 from .notifications import EventFilter, EventPage, Notifications, Timestamp, configuration
 from .screens import Display, HistoryEntry, RenameRequest, SavedScreen, ScreenContent, linked_files
 from .routers.stores import (
@@ -434,6 +434,8 @@ async def update_viewer(id: str, viewer: Registration | Message | access.ViewerR
                             headers={"Cache-Control": "no-store"})
         state = tab.message(viewer)
         if state is not None:
+            if tab.layers[None].token == viewer.token:
+                notify_history()
             return Response(json.dumps(state), media_type="application/json", headers={"Cache-Control": "no-store"})
         return Response(status_code=204)
     if not trusted.is_viewer(request) or not viewer.screen:
@@ -823,6 +825,13 @@ async def list_portal_history(grant: Caller, viewer: Target | None = None) -> li
     return resolve(grant, viewer).entries()
 
 
+def current_stores(display: Display) -> Attachments:
+    """Stores the screen can use now, so Admin can keep them attached when showing another."""
+    layer = screen_layer(display)
+    return {alias: Attachment(id=store, access="write" if attached_store(layer, alias, write=True) else "read")
+            for alias in layer.stores if (store := attached_store(layer, alias))}
+
+
 async def history_access(role: Caller, admin: bool = False) -> bool:
     if admin:
         await verify_admin(role)
@@ -846,13 +855,20 @@ async def history_events(
         if not admin:
             snapshot = display.entries()
         else:
+            # Previews show what the connected viewer shows, or its saved state while offline.
+            tab = tabs.get(display.client)
+            layer = tab.layers.get(None) if tab else None
+            if not layer or layer.trusted or layer.content != (broadcast if display.selection.inherit else display).content:
+                layer = screen_layer(display)
             snapshot = {
+                "stores": {alias: {"id": store, "rev": Stores.records[store].rev}
+                           for alias in layer.stores if (store := attached_store(layer, alias))},
                 "screens": broadcast.entries(),
                 "access": {**access.snapshot(displays), "stores": [
                     s.model_dump(mode="json") for s in Stores.records.values()]},
-                "state": screen_state(display),
+                "state": layer.state,
                 "viewers": [{"id": d.viewer, "name": d.selection.name, "online": bool(d.client),
-                             "inherit": d.selection.inherit, "screens": d.entries()}
+                             "inherit": d.selection.inherit, "screens": d.entries(), "stores": current_stores(d)}
                             for d in displays.values()],
                 "overrides": any(not d.selection.inherit or d.selection.state is not None for d in displays.values()),
             }
@@ -895,11 +911,9 @@ async def rename_portal_revision(grant: Caller, id: RevisionId, data: RenameRequ
 async def get_portal_revision(grant: Caller, id: RevisionId, response: Response, viewer: Target | None = None) -> ScreenContent:
     """Read HTML and duration from the selected viewer's library or the broadcast library."""
     response.headers["Cache-Control"] = "no-store"
-    display = resolve(grant, viewer)
-    # Scoped agents can write to viewer libraries, so only trust their live screen when it has no scoped owner.
-    if grant.role == "admin" and (not display.viewer or (display.selection.revision == id and not display.selection.owner)):
-        response.headers["X-Proxy-Access"] = preview_token
-    return display.read(id)
+    if grant.role == "admin":
+        response.headers["X-Proxy-Access"] = preview_token  # Admin previews every screen with live data.
+    return resolve(grant, viewer).read(id)
 
 
 @app.post("/portal/history/{id}", operation_id="show_portal_revision")
@@ -1159,4 +1173,5 @@ examples["clear"] = {"summary": "Clear the screen", "value": {"content": None}}
 
 
 store_events.on_stores.append(notify_history)
+store_events.on_data.append(notify_history)
 prune = access.install(app, displays, notify_history, rename, revoke, unpair)

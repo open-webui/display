@@ -154,7 +154,7 @@ await list.update({ milk: { done: true } })
 - `update(patch, {rev})` resolves with the new data. `rev` is optional. Errors carry the HTTP `status`. One update from a screen is limited to 128 KiB.
 - `access` is `read` or `write`. It defaults to `read`. An agent cannot attach more access than its own key has. Changing or revoking that key applies to its running screens immediately.
 - Anyone who can touch the screen can use its stores. Treat data written by a viewer as untrusted input.
-- Attachments survive reloads and restarts. Showing a saved screen again detaches its stores unless you pass `stores` in the request. Broadcasts, overlays, trusted applications and viewers without approval cannot use stores.
+- Attachments survive reloads and restarts. Showing a saved screen again detaches its stores unless you pass `stores` in the request. **Show** in Admin keeps the viewer’s current stores attached. Broadcasts, overlays, trusted applications and viewers without approval cannot use stores.
 
 ## Results and observations
 

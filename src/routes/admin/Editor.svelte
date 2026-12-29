@@ -2,8 +2,8 @@
   import { onMount } from 'svelte';
   import Preview from './Preview.svelte';
 
-  let { apiKey, scope, id, title, close, saved }: {
-    apiKey: string; scope: string; id?: number; title: string; close: () => void; saved: (id: number) => void;
+  let { apiKey, scope, state: live, stores, id, title, close, saved }: {
+    apiKey: string; scope: string; state: string; stores: Record<string, { id: string; rev: string }>; id?: number; title: string; close: () => void; saved: (id: number) => void;
   } = $props();
 
   // Load CodeMirror only when editing.
@@ -82,7 +82,7 @@
         {/if}
       </div>
       {#if preview}
-        <div class="grid h-full items-center overflow-auto"><Preview {apiKey} id={id ?? 0} {draft} /></div>
+        <div class="grid h-full items-center overflow-auto"><Preview {apiKey} id={id ?? 0} {scope} state={live} {stores} {draft} /></div>
       {/if}
     </div>
     {#if error}<p class="mt-2 text-xs" role="alert">{error}</p>{/if}

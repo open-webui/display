@@ -14,6 +14,7 @@
   let rev = $state('');
   let changed = $state.raw({ at: '', by: '' });
   let status = $state('Loading…');
+  let refreshing = $state(false);
   let search = $state('');
   let shown = $state(100);
   let now = $state(Date.now());
@@ -74,18 +75,33 @@
     return () => { controller.abort(); clearInterval(timer); };
   });
 
-  async function refresh(signal?: AbortSignal, wait = false) {
+  async function refresh(signal?: AbortSignal, wait = false, force = false) {
     const response = await fetch(path + (wait ? '?timeout=30&since=' + rev : ''), {
       headers: { 'X-API-Key': apiKey }, redirect: 'error', signal
     });
     if (!response.ok) throw Error();
     const next = await response.json();
     const version = response.headers.get('ETag')?.match(/\d+/)?.[0] ?? '0';
-    if (rev && Number(version) <= Number(rev)) return;
+    if (!force && rev && Number(version) <= Number(rev)) return;
     data = next;
     rev = version;
     changed = { at: response.headers.get('X-Updated-At') ?? '', by: response.headers.get('X-Updated-By') ?? '' };
     now = Date.now();
+  }
+
+  /** Read the store again now, whatever revision is shown. */
+  async function reload() {
+    refreshing = true;
+    // Turn long enough to be seen, even when the store loads at once.
+    const turn = new Promise(resolve => setTimeout(resolve, 500));
+    try {
+      await refresh(AbortSignal.timeout(10000), false, true);
+      status = '';
+    } catch {
+      status = 'Could not refresh';
+    }
+    await turn;
+    refreshing = false;
   }
 
   async function follow(signal: AbortSignal) {
@@ -197,6 +213,9 @@
         {status || `${author(changed.by)} · ${ago(changed.at, now)}`}
       </span>
     {/if}
+    <button class="icon tip below end me-1" aria-label="Refresh" disabled={refreshing} onclick={reload}>
+      <span class={['glyph size-3 mask-[url(iconoir/icons/refresh.svg)]', refreshing && 'motion-safe:animate-spin']}></span>
+    </button>
     <button class="toolbar-action" onclick={() => open()}>
       <span aria-hidden="true" class="glyph size-3 mask-[url(iconoir/icons/plus.svg)]"></span>Add item
     </button>

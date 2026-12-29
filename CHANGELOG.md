@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.2] - 2026-12-28
+
+### Added
+
+- Refresh button for an open store in Admin.
+
+### Fixed
+
+- Every screen preview in Admin shows live state, attached stores and `/proxy` feeds, and updates in place. Before, only the screen on display received state and no preview could read stores. Previews never change data.
+- **Show** in Admin keeps the viewer’s current stores attached instead of disconnecting them.
+
 ## [0.5.1] - 2026-12-28
 
 ### Changed

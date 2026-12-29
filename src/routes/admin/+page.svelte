@@ -12,7 +12,7 @@
 
   type Screen = { id: number; title: string | null; created_at: string; live: boolean; inherited?: boolean; viewer: string };
   type Viewer = { id: string; name: string; online: boolean };
-  type Library = { id: string; name: string; online: boolean; screens: Screen[] };
+  type Library = { id: string; name: string; online: boolean; screens: Screen[]; stores?: Record<string, { id: string; access: string }> };
   const pageSize = 10;
   let viewers = $state<Viewer[]>([]);
   let viewer = $state('');
@@ -35,6 +35,7 @@
   }
   let overrides = $state(false);
   let liveState = $state('{}');
+  let liveStores = $state.raw<Record<string, { id: string; rev: string }>>({});
   const scopeOf = (id: string) => id ? '?viewer=' + id : '';
   const scope = $derived(scopeOf(viewer));
   const active = $derived(viewers.find(v => v.id === viewer));
@@ -166,6 +167,7 @@
     loading = false;
     viewer = id;
     liveState = '{}';
+    liveStores = {};
     selected = undefined;
     target = undefined;
     renaming = undefined;
@@ -191,6 +193,7 @@
       access = snapshot.access;
       overrides = snapshot.overrides;
       liveState = JSON.stringify(snapshot.state ?? {});
+      liveStores = snapshot.stores;
       const own = (id: string, items: Screen[]) => items.map(s => ({ ...s, viewer: id }));
       const shared = own('', snapshot.screens);
       const broadcast = shared.find(s => s.live);
@@ -310,7 +313,9 @@
     publishing = true;
     try {
       const response = await fetch('/portal/history/' + item.id + scopeOf(item.viewer), {
-        method: 'POST', headers: { 'X-API-Key': key }
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': key },
+        // The server detaches stores unless they are named again.
+        body: JSON.stringify({ stores: libraries?.find(l => l.id === item.viewer)?.stores ?? {} })
       });
       if (!response.ok) throw Error();
       publishing = false;
@@ -565,7 +570,7 @@
     </div>
 
     {#if editing}
-      <Editor {scope} id={editing.id} title={editing.title ?? ''} apiKey={key} {saved} close={() => editing = undefined} />
+      <Editor {scope} state={liveState} stores={liveStores} id={editing.id} title={editing.title ?? ''} apiKey={key} {saved} close={() => editing = undefined} />
     {/if}
 
     <dialog bind:this={confirmDelete} aria-labelledby="delete-title" onclose={() => trigger?.focus()}
@@ -633,7 +638,7 @@
       {:else if screen && !loading}
         <div class="grid min-h-0 flex-1 place-items-center overflow-auto px-3 py-1 [container-type:size] md:px-3.5 md:py-0">
           <div class="w-full min-w-0 max-w-[calc((100cqh-2.5rem)*16/9)] md:relative md:max-w-[calc((100cqh-4rem)*16/9)]">
-            <Preview id={screen.id} scope={screen.inherited ? '' : scope} state={screen.live ? liveState : '{}'} apiKey={key} bind:ready bind:duration />
+            <Preview id={screen.id} scope={screen.inherited ? '' : scope} state={liveState} stores={liveStores} apiKey={key} bind:ready bind:duration />
             <div class="mt-1.5 flex items-center gap-0.5 text-xs text-base-600 md:absolute md:inset-x-0 dark:text-base-400">
               <time datetime={screen.created_at} class="mr-auto truncate">{date.format(posted)}, {time.format(posted)}{duration ? ' · ' + duration + 's' : ''}</time>
               <button class="icon tip" aria-label="Previous screen" disabled={index === 0} onclick={() => move(-1)}>
@@ -654,7 +659,7 @@
               <button class="group w-24 shrink-0 snap-center text-left first:ml-auto last:mr-auto" aria-current={!page && item.id === screen.id ? 'true' : undefined}
                 aria-label={name(item) + (item.live ? ' (on display)' : '')} onclick={() => selected = item.id}>
                 <div class="rounded-md transition-opacity opacity-60 group-hover:opacity-100 group-aria-current:opacity-100">
-                  <Preview id={item.id} scope={item.inherited ? '' : scope} state={item.live ? liveState : '{}'} apiKey={key} thumbnail />
+                  <Preview id={item.id} scope={item.inherited ? '' : scope} state={liveState} stores={liveStores} apiKey={key} thumbnail />
                 </div>
                 <span class="mt-1.5 flex items-center gap-1 text-[11px] text-base-500 group-aria-current:text-base-900 dark:group-aria-current:text-base-100">
                   {#if item.live && !sidebarOpen}{@render onDisplay()}{/if}
