@@ -249,6 +249,22 @@ function overlay(canvas) {
 const START = 7, HOURS = 15;
 let current, selected = 0, items = [], plans = [];
 const raised = new Float32Array(7);
+const store = api?.stores?.shopping;
+// Shared items survive reloads and update on every screen. Without a store, the list stays on this page.
+async function save(change) {
+  try {
+    await store.update(change);
+  } catch (error) {
+    load(store.data);
+    note(error.message);
+  }
+}
+function load(data) {
+  items = Object.entries(data).map(([id, item]) => ({ name: id, ...item, id, done: item?.done === true }))
+    .sort((a, b) => (a.added ?? 0) - (b.added ?? 0));
+  list();
+  publish();
+}
 async function publish() {
   try {
     await api?.updateState({ pickedUp: items.filter((row) => row.done).map((row) => row.name) });
@@ -263,7 +279,11 @@ function list() {
       const label = document.createElement('label'), box = document.createElement('input'), text = document.createElement('span');
       box.type = 'checkbox';
       box.checked = item.done;
-      box.onchange = () => { item.done = box.checked; publish(); };
+      box.onchange = () => {
+        item.done = box.checked;
+        if (store) save({ [item.id]: { done: item.done } });
+        else publish();
+      };
       text.textContent = item.name;
       label.append(box, text);
       return label;
@@ -347,6 +367,7 @@ animate((t, step) => {
     ctx.fill();
   }
 });
+let listed;
 function render(d) {
   current = {
     week: [
@@ -368,7 +389,8 @@ function render(d) {
       return { at, name, hour: at ? hour + minute / 60 : null };
     }),
   );
-  items = current.shopping.map((name) => ({ name, done: false }));
+  // Keep ticks and local additions unless the agent sends a different list.
+  if (!store && listed !== (listed = String(current.shopping))) items = current.shopping.map((name) => ({ name, done: false }));
   week();
   list();
   note(current.reminder);
@@ -384,6 +406,12 @@ $('add').onkeydown = (e) => {
   e.preventDefault();
   const name = $('add').value.trim();
   if (!name) return;
+  if (store) {
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => n.toString(16).padStart(2, '0')).join('');
+    save({ [id]: { name, done: false, added: Date.now() } });
+    $('add').value = '';
+    return;
+  }
   items.push({ name, done: false });
   $('add').value = '';
   list();
@@ -393,7 +421,8 @@ $('add').onkeydown = (e) => {
 render(initial);
 tick();
 setInterval(tick, 1000);
-if (api) api.ondata = render;
+if (api) api.onstate = (state) => render({ ...initial, ...state });
+if (store) store.onchange = load;
 
     </script>
   </body>

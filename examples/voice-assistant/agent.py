@@ -17,7 +17,7 @@ def respond(value, targets):
         reply = datetime.now().strftime("Today is %A, %B %d.")
     else:
         reply = "I heard " + value["text"]
-    request("/portal/data", {"reply": reply}, viewer=targets[0])
+    request("/portal/state", {"reply": reply}, viewer=targets[0])
 
 
 if __name__ == "__main__":

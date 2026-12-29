@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] - 2026-12-28
+
+### Added
+
+- Shared stores keep a JSON object that agents and screens edit together, over HTTP, MCP or `portal.stores`. Updates merge like `portal.state`, appear live on attached screens and survive restarts. Agents create stores with `create_store`, or you can in Admin.
+- Browse a store live in Admin. Add, edit and delete items, with a warning when someone else changes the item you’re editing.
+- Edit screen HTML and store items in Admin with syntax highlighting, line numbers, search and autocomplete.
+- Stores use SQLite by default. Set `PORTAL_DATABASE_URL` and install `oportal[postgres]` to use Postgres.
+- Give each API key access to no stores, all stores or only the ones you choose. Keys that can write to all stores can also create them. A key can have store access without any viewers.
+
+### Changed
+
+- **Breaking:** Agents and screens now share one `portal.state`. Agent updates merge, so send only the fields to change and use null to remove one. `portal.updateState()` works as before.
+- Agent updates to state do not send `statechange` events or webhooks, so agents don’t wake themselves.
+
+### Removed
+
+- **Breaking:** `set_portal_data`, `POST /portal/data`, `portal.data` and `portal.ondata`. Use `set_portal_state`, `POST /portal/state`, `portal.state` and `portal.onstate`. Saved screens that use the old names stop updating until you edit their HTML, and calls to `set_portal_data` fail. `get_portal` returns `state` in place of `data`. Values sent before upgrading are not carried over.
+
 ## [0.4.3] - 2026-12-28
 
 ### Changed

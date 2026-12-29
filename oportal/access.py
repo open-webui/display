@@ -15,7 +15,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, Securi
 from fastapi.security import APIKeyHeader
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
-ROOT = Path(os.getenv("PORTAL_DATA", "data")) / "access"
+from .env import DATA_DIR
+from .models.stores import Permission, Stores
+from .utils import no_store
+
+ROOT = DATA_DIR / "access"
 REQUIRED = os.getenv("PORTAL_REQUIRE_APPROVAL", "true").lower() not in {"0", "false", "off", "no"}
 API_KEY = os.getenv("PORTAL_API_KEY", "").encode()
 ADMIN_KEY = os.getenv("PORTAL_ADMIN_API_KEY")
@@ -66,17 +70,23 @@ class Pending(Device):
     previous: bool
 
 
+# One level for every store, including new ones, or a level for each chosen store.
+StoreAccess = Permission | dict[str, Permission]
+
+
 class KeySettings(Label):
-    viewers: set[str]
+    viewers: set[str] = Field(default_factory=set)
+    stores: StoreAccess = Field(default_factory=dict)
     expires_at: AwareDatetime | None = None
 
 
 class KeyEdit(BaseModel, extra="forbid", str_strip_whitespace=True):
     name: Name | None = None
     viewers: set[str] | None = None
+    stores: StoreAccess | None = None
     expires_at: AwareDatetime | None = None
 
-    @field_validator("name", "viewers")
+    @field_validator("name", "viewers", "stores")
     @classmethod
     def reject_null(cls, value):
         if value is None:
@@ -140,6 +150,29 @@ keys: dict[str, Key] = read("keys.json", Key)
 pending: dict[str, Pending] = {}
 attempts = deque()
 denied: dict[str, float] = {}
+
+
+def store_access(owner: str | None, store: str) -> Permission | None:
+    """Server keys can use every store. Scoped keys need an explicit grant."""
+    if owner is None:
+        return "write"
+    key = keys.get(owner)
+    if not key or expired(key):
+        return None
+    return key.stores if isinstance(key.stores, str) else key.stores.get(store)
+
+
+def can_create_stores(owner: str | None) -> bool:
+    key = keys.get(owner) if owner else None
+    return owner is None or (key is not None and not expired(key) and key.stores == "write")
+
+
+def forget_store(store):
+    updated = {id: key.model_copy(update={"stores": {s: p for s, p in key.stores.items() if s != store}})
+               for id, key in keys.items() if isinstance(key.stores, dict) and store in key.stores}
+    if updated:
+        write("keys.json", {**keys, **updated})
+        keys.update(updated)
 
 
 def expired(key):
@@ -232,10 +265,7 @@ def rename_device(device: Device, name: str) -> Device:
 
 
 def install(app, displays, changed, rename, revoke, unpair):
-    async def no_cache(response: Response):
-        response.headers["Cache-Control"] = "no-store"
-
-    router = APIRouter(dependencies=[Depends(no_cache)], include_in_schema=False)
+    router = APIRouter(dependencies=[Depends(no_store)], include_in_schema=False)
     admin = APIRouter(prefix="/admin", dependencies=[Depends(verify_admin)], include_in_schema=False)
 
     def prune():
@@ -363,6 +393,10 @@ def install(app, displays, changed, rename, revoke, unpair):
         eligible = devices if REQUIRED else displays
         if any(v not in eligible or len(v) != 24 for v in key.viewers):
             raise HTTPException(422, "Select known, persistent viewers")
+        # A key may still name stores from a previously configured database.
+        known = {*Stores.records, *(previous.stores if previous and isinstance(previous.stores, dict) else ())}
+        if isinstance(key.stores, dict) and key.stores.keys() - known:
+            raise HTTPException(422, "Select known stores")
         write("keys.json", {**keys, key.id: key})
         keys[key.id] = key
         if previous:
@@ -375,8 +409,8 @@ def install(app, displays, changed, rename, revoke, unpair):
 
     @admin.post("/keys", status_code=201)
     async def create_key(body: KeySettings):
-        if not body.viewers:
-            raise HTTPException(422, "Select at least one viewer")
+        if not body.viewers and not body.stores:
+            raise HTTPException(422, "Select at least one viewer or store")
         token = "op_" + secrets.token_urlsafe(32)
         key = Key(**body.model_dump(), id=secrets.token_hex(12), hash=digest(token), created_at=datetime.now(UTC))
         if expired(key):

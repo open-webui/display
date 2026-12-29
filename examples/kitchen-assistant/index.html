@@ -359,7 +359,7 @@ $('photo').onclick = () => {
 };
 $('clock').textContent = now();
 show(0);
-if (api) api.ondata = (d) => note(d.feedback);
+if (api) api.onstate = (state) => note(state.feedback);
 
     </script>
   </body>

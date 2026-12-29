@@ -29,24 +29,37 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import access, trusted
 from .access import Caller, Grant, header as api_key_header, verify_admin, verify_api_key
+from .env import DATA_DIR as files, PERSIST as persist
+from .events import store_events
+from .internal import db as database
 from .media import FORMATS, MediaRequest, ViewerMedia
+from .models.stores import Attachments, StoreOperation, Stores
 from .notifications import EventFilter, EventPage, Notifications, Timestamp, configuration
 from .screens import Display, HistoryEntry, RenameRequest, SavedScreen, ScreenContent, linked_files
-from .viewer import MAX_OVERLAYS, Layer, Message, OverlayId, Registration, Session, Target, Viewer, ViewerReport
+from .routers.stores import (
+    admin as stores_admin, attached_store, attachments, database_error, router as stores_router,
+)
+from .utils import Success, no_store
+from .viewer import (
+    MAX_OVERLAYS, Layer, Message, OverlayId, Registration, Session, Target, Viewer, ViewerReport, merge_patch, same,
+)
 
 
 @asynccontextmanager
 async def lifespan(_app: object) -> AsyncIterator[None]:
+    await database.run_migrations()
+    await Stores.load()
     broadcast.restore()
     if persist:
         for folder in history_dir.iterdir():
             if re.fullmatch(r"[0-9a-f]{24}", folder.name) and folder.is_dir() and not folder.is_symlink():
                 display = Display(folder, folder.name)
                 display.restore()
-                if display.selection.inherit and broadcast.content is None and display.selection.data is not None:
+                if display.selection.inherit and broadcast.content is None and display.selection.state is not None:
                     display.select(inherit=True)
                 displays[folder.name] = display
     for display in [broadcast, *displays.values()]:
@@ -68,6 +81,7 @@ async def lifespan(_app: object) -> AsyncIterator[None]:
         with suppress(asyncio.CancelledError):
             await maintenance
         await notifications.stop()
+        await database.async_engine.dispose()
         for display in [broadcast, *displays.values()]:
             if display.timer:
                 display.timer.cancel()
@@ -77,12 +91,10 @@ async def lifespan(_app: object) -> AsyncIterator[None]:
 
 app = FastAPI(title="Portal", redoc_url=None, lifespan=lifespan)
 app.add_middleware(trusted.OriginIsolation)
+app.add_exception_handler(SQLAlchemyError, database_error)
 frontend = Path(__file__).with_name("build")
 app.mount("/_app", StaticFiles(directory=frontend / "_app", check_dir=False))
 app.mount("/pwa", StaticFiles(directory=frontend / "pwa", check_dir=False))
-files = Path(os.getenv("PORTAL_DATA", "data"))
-files.mkdir(exist_ok=True, parents=True)
-persist = os.getenv("PORTAL_PERSIST", "1").lower() not in {"0", "false", "off", "no"}
 history_dir = files / "history"
 MAX_HTML_MB = int(os.getenv("MAX_HTML_MB", "2"))
 MAX_UPLOAD_MIB = int(os.getenv("MAX_UPLOAD_MIB", "500"))
@@ -202,12 +214,20 @@ async def manifest() -> JSONResponse:
     }, media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
 
 
-def notify_viewers() -> int:
-    global changed, revision
-    revision += 1
+def wake_viewers():
+    global changed
     changed.set()
     changed = asyncio.Event()
+
+
+def notify_viewers() -> int:
+    global revision
+    revision += 1
+    wake_viewers()
     return revision
+
+
+store_events.on_data.append(wake_viewers)
 
 
 media = ViewerMedia(notify_viewers)
@@ -261,15 +281,16 @@ async def capture(grant: Grant, data: MediaRequest, request=None):
     return result
 
 
-def screen_data(display: Display) -> dict | None:
-    if display.selection.inherit and display.selection.data is None:
-        return broadcast.selection.data
-    return display.selection.data
+def screen_state(display: Display) -> dict | None:
+    if display.selection.inherit and display.selection.state is None:
+        return broadcast.selection.state
+    return display.selection.state
 
 
 def screen_layer(display: Display) -> Layer:
     page = broadcast if display.selection.inherit else display
-    return Layer(page.content, screen_data(display), files=page.files, owner=page.selection.owner)
+    return Layer(page.content, screen_state(display) or {}, files=page.files, owner=page.selection.owner,
+                 stores=page.selection.stores)
 
 
 def schedule(display: Display):
@@ -299,7 +320,7 @@ def publish(display: Display, *, expired: bool = False):
             # Expiring a broadcast must not interrupt a later viewer-specific page.
             if expired and not dest.selection.inherit:
                 continue
-            if not dest.selection.inherit or dest.selection.data is not None:
+            if not dest.selection.inherit or dest.selection.state is not None:
                 dest.select(inherit=True)
         for tab in connected(dest):
             if not (expired and tab.layers[None].trusted):
@@ -407,6 +428,10 @@ async def update_viewer(id: str, viewer: Registration | Message | access.ViewerR
     if isinstance(viewer, Message):
         if not viewers[id] or not viewers[id].screen:
             raise HTTPException(403, "Screen disabled")
+        if viewer.action == "store":
+            result = await store_message(tab, viewer)
+            return Response(result.model_dump_json(include={"rev", "data"}) if result else "null", media_type="application/json",
+                            headers={"Cache-Control": "no-store"})
         state = tab.message(viewer)
         if state is not None:
             return Response(json.dumps(state), media_type="application/json", headers={"Cache-Control": "no-store"})
@@ -431,7 +456,7 @@ async def update_viewer(id: str, viewer: Registration | Message | access.ViewerR
     if not previous:
         display.client = id
         initial = tab.layers[None]
-        if not display.selection.inherit or initial.content != broadcast.content or initial.data != screen_data(display):
+        if not display.selection.inherit or initial.content != broadcast.content or not same(initial.agent_state, screen_state(display) or {}):
             tab.replace(None, screen_layer(display))
     if not previous or previous.name != info.name:
         if display.selection.name != info.name:
@@ -453,10 +478,6 @@ async def update_viewer(id: str, viewer: Registration | Message | access.ViewerR
 async def upload_media(id: str, request: Request) -> Response:
     check_viewer(request, id)
     return await media.upload(id, request)
-
-
-async def no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
 
 
 @app.get(
@@ -535,6 +556,7 @@ async def events(
     seen = page_version if tab else -1
     media_token = None
     last_name = None
+    store_token, store_versions = None, {}
     try:
         while not stopping:
             event = changed
@@ -552,11 +574,21 @@ async def events(
                     if seen != page_version:
                         seen = page_version
                         tab.layers[None] = screen_layer(broadcast)
-                    elif tab.layers[None].data is not broadcast.selection.data:
-                        tab.layers[None].data = broadcast.selection.data
-                        tab.layers[None].data_version += 1
+                    elif not same(tab.layers[None].agent_state, broadcast.selection.state or {}):
+                        tab.layers[None].agent_state = broadcast.selection.state or {}
+                        tab.layers[None].version += 1
+                        tab.layers[None].agent_updates += 1
                 for update in tab.events():
                     yield update
+                layer = tab.layers.get(None)
+                if layer and layer.stores:
+                    versions = {alias: Stores.records[store].rev for alias in layer.stores
+                                if (store := attached_store(layer, alias))}
+                    # A new document reads its stores itself. Wake it only for later edits.
+                    aliases = [k for k, v in versions.items() if v != store_versions.get(k, v)]
+                    if store_token == layer.token and aliases:
+                        yield ServerSentEvent(event="stores", data={"token": layer.token, "stores": aliases})
+                    store_token, store_versions = layer.token, versions
                 media_token, update = media.event(client, media_token)
                 if update:
                     yield update
@@ -651,8 +683,14 @@ class PortalRequest(ScreenContent):
     timeout: float = Field(30, gt=0, le=120, strict=True, allow_inf_nan=False)
     trusted: bool = Field(False, strict=True, description="Request native APIs on a dedicated origin. Requires viewer opt-in and an explicit target.")
 
+    stores: Attachments | None = Field(None, description="Shared stores this screen can use as portal.stores.<alias>. "
+                                       "Requires one paired viewer. Use list_stores to find them.",
+                                       examples=[{"shopping": {"id": "Shopping", "access": "write"}}])
+
     @model_validator(mode="after")
     def check_layer(self):
+        if self.stores and (not self.viewer or self.content is None or self.overlay or self.trusted):
+            raise ValueError("Stores require a viewer and sandboxed screen content")
         if self.id is not None:
             if self.overlay_id is not None and self.overlay_id != self.id:
                 raise ValueError("Conflicting overlay_id and id")
@@ -671,13 +709,9 @@ RevisionId = Annotated[int, PathParam(gt=0, description="Revision ID returned by
 
 class PortalState(BaseModel):
     content: str | None = Field(description="HTML currently on screen, or null when idle.")
-    data: dict[str, Any] | None = Field(description="Latest JSON object for this page, or null before its first update.")
+    state: dict[str, Any] = Field(description="Shared state of this screen, set by agents and by the page.")
     revision: int = Field(description="Pass as since to wait for changes in the same scope.")
     viewers: list[Viewer] = Field(description="Connected viewers, capabilities, active overlay IDs and state.")
-
-
-class Success(BaseModel):
-    ok: bool = Field(description="True when the server accepted the request.")
 
 
 class ApplicationResult(BaseModel):
@@ -713,7 +747,7 @@ async def get_portal(response: Response, request: Request, grant: Caller, viewer
         except TimeoutError:
             pass
     screen = target.layers[None] if target else screen_layer(display) if display else Layer(None)
-    return PortalState(content=screen.content, data=screen.data, revision=version,
+    return PortalState(content=screen.content, state=screen.state, revision=version,
                        viewers=[tabs[k].describe(v, detailed=include == "capabilities") for k, v in viewers.items()
                                 if v and grant.allows(v.id) and displays[v.id].client == k and (not viewer or k == display.client)])
 
@@ -730,39 +764,45 @@ async def get_portal_media(data: MediaRequest, request: Request, grant: Caller) 
     return Response(body, media_type=mime, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
+def merge_state(state: dict | None, patch: dict) -> dict:
+    merged = merge_patch(state or {}, patch)
+    if len(json.dumps(merged).encode()) > MAX_HTML_MB * 1_000_000:
+        raise HTTPException(413, f"State exceeds {MAX_HTML_MB} MB")
+    return merged
+
+
 @app.post(
-    "/portal/data", operation_id="set_portal_data",
+    "/portal/state", operation_id="set_portal_state",
     max_body_size=MAX_HTML_MB * 1_000_000,
-    description="Replace portal.data and trigger portal.ondata without reloading. Use overlay_id for overlays.",
+    description="Merge fields into portal.state and run portal.onstate without reloading. Null removes a field. "
+                "Omit viewer to update every authorized screen, each with its own copy. Use overlay_id for overlays.",
 )
-async def set_portal_data(grant: Caller, data: Annotated[dict[str, Any], Body(
-    description="Complete JSON object. Use viewer and overlay_id query parameters for routing.", examples=[{"temperature": 24}]
+async def set_portal_state(grant: Caller, state: Annotated[dict[str, Any], Body(
+    description="Only the fields to change. Use viewer and overlay_id query parameters for routing.", examples=[{"temperature": 24}]
 )], viewer: Target | None = None, overlay_id: OverlayId | Literal[""] | None = None) -> Success:
     targets = [resolve(grant, viewer)] if viewer else destinations(grant)
     global_update = not viewer and grant.viewers is None
-    updated = False
+    pages, layers = [], []
     if overlay_id is None and global_update and broadcast.content is not None:
-        broadcast.selection.data = data
-        broadcast.persist()
-        updated = True
+        pages.append(broadcast)
     for dest in targets:
         clients = connected(dest)
         if overlay_id is None and not any(t.layers[None].trusted for t in clients):
             page = broadcast if dest.selection.inherit else dest
-            if page.content is not None:
-                if not global_update or page is dest or dest.selection.data is not None:
-                    dest.selection.data = data if not global_update or page is dest else None
-                    dest.persist()
-                updated = True
-        for tab in clients:
-            layer = tab.layers.get(overlay_id)
-            if layer and layer.content is not None:
-                layer.data = data
-                layer.data_version += 1
-                tab.changed()
-                updated = True
-    if not updated:
-        raise HTTPException(409, "Set matching content before sending data")
+            # Viewers without their own copy follow the broadcast's.
+            if page.content is not None and (not global_update or page is dest or dest.selection.state is not None):
+                pages.append(dest)
+        layers += [(t, layer) for t in clients if (layer := t.layers.get(overlay_id)) and layer.content is not None]
+    if not pages and not layers:
+        raise HTTPException(409, "Set matching content before sending state")
+    # Check every copy first, so an update never applies to only some screens.
+    for _, layer in layers:
+        merge_state(layer.agent_state, state)
+    for page, merged in [(page, merge_state(screen_state(page), state)) for page in pages]:
+        page.selection.state = merged
+        page.persist()
+    for tab, layer in layers:
+        tab.set_state(layer, state)
     notify_viewers()
     if overlay_id is None:
         notify_history()
@@ -800,14 +840,15 @@ async def history_events(
         else:
             snapshot = {
                 "screens": broadcast.entries(),
-                "access": access.snapshot(displays),
-                "data": screen_data(display),
+                "access": {**access.snapshot(displays), "stores": [
+                    s.model_dump(mode="json") for s in Stores.records.values()]},
+                "state": screen_state(display),
                 "viewers": [{"id": d.viewer, "name": d.selection.name, "online": bool(d.client),
                              "inherit": d.selection.inherit, "screens": d.entries()}
                             for d in displays.values()],
-                "overrides": any(not d.selection.inherit or d.selection.data is not None for d in displays.values()),
+                "overrides": any(not d.selection.inherit or d.selection.state is not None for d in displays.values()),
             }
-        # JSON comparison keeps boolean and numeric data updates distinct.
+        # JSON comparison keeps boolean and numeric state updates distinct.
         payload = encode(snapshot)
         if payload != previous:
             previous = payload
@@ -854,10 +895,13 @@ async def get_portal_revision(grant: Caller, id: RevisionId, response: Response,
 
 
 @app.post("/portal/history/{id}", operation_id="show_portal_revision")
-async def show_portal_revision(grant: Caller, id: RevisionId, viewer: Target | None = None) -> Success:
-    """Show a saved revision in the selected library. Restarts the timer and resets data."""
+async def show_portal_revision(
+    grant: Caller, id: RevisionId, viewer: Target | None = None,
+    stores: Annotated[Attachments | None, Body(embed=True, description="Shared stores to attach again. Never restored from history.")] = None,
+) -> Success:
+    """Show a saved revision in the selected library. Restarts the timer, resets state and detaches stores."""
     display = resolve(grant, viewer)
-    display.select(id, display.read(id), owner=grant.id)
+    display.select(id, display.read(id), owner=grant.id, stores=attachments(grant, display, stores))
     publish(display)
     return Success(ok=True)
 
@@ -878,6 +922,34 @@ async def clear_portal_history(grant: Caller, viewer: Target | None = None) -> S
         display.remove(key)
     notify_history()
     return Success(ok=True)
+
+
+async def store_message(tab: Session, message: Message):
+    """Run a store call for the running application that owns this token."""
+    try:
+        op = StoreOperation.model_validate(message.value)
+    except ValidationError:
+        raise HTTPException(422, "Invalid store request") from None
+    tab.limit_store()
+
+    def authorize(write=False):
+        store = attached_store(tab.find(message.token)[1], op.store, write=write)
+        if not store:
+            raise HTTPException(403, "Store access denied")
+        return store
+
+    if op.method == "update":
+        return await Stores.update_store_data_by_id(authorize(write=True), op.data, f"viewer:{viewers[tab.client].id}", op.rev)
+    store = authorize()
+    if op.rev == Stores.records[store].rev:
+        return None  # The application already has this version.
+    result = await Stores.get_store_by_id(store)
+    authorize()  # Access may have been revoked during the read.
+    return result
+
+
+app.include_router(stores_router)
+app.include_router(stores_admin)
 
 
 @app.post(
@@ -915,6 +987,7 @@ async def set_portal(request: Request, grant: Caller, data: Annotated[PortalRequ
         pages = destinations(grant)
         if not pages:
             raise HTTPException(403, "No assigned viewers")
+    attached = attachments(grant, pages[0], data.stores) if data.stores else {}
     tab = tabs.get(pages[0].client)
     if not tab and (data.wait or data.trusted or (data.viewer and data.overlay)):
         raise HTTPException(404, "Viewer unavailable")
@@ -945,7 +1018,7 @@ async def set_portal(request: Request, grant: Caller, data: Annotated[PortalRequ
         return ApplicationResult(ok=True)
     for display in pages:
         if data.content is not None:
-            display.save(SavedScreen(content=data.content, duration=data.duration), publish=True, owner=grant.id)
+            display.save(SavedScreen(content=data.content, duration=data.duration), publish=True, owner=grant.id, stores=attached)
         else:
             display.select()
         publish(display)
@@ -1077,4 +1150,5 @@ examples = app.openapi()["paths"]["/portal"]["post"]["requestBody"]["content"]["
 examples["clear"] = {"summary": "Clear the screen", "value": {"content": None}}
 
 
+store_events.on_stores.append(notify_history)
 prune = access.install(app, displays, notify_history, rename, revoke, unpair)

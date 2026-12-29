@@ -225,7 +225,7 @@ function overlay(canvas) {
   return ctx;
 }
 
-let readings = [], humidity, low = 18, high = 26, sample = false, shown = [];
+let readings = [], humidity, low = 18, high = 26, sample = false, shown = [], seed;
 $('name').textContent = initial.name ?? 'Greenhouse';
 async function publish(value) {
   try {
@@ -299,7 +299,8 @@ function render(d) {
   low = d.low ?? low;
   high = d.high ?? high;
   humidity = d.humidity;
-  if (Array.isArray(d.history)) readings = d.history.filter(Number.isFinite).slice(-119);
+  // State keeps the history that was sent once. Apply it again only when it changes.
+  if (Array.isArray(d.history) && seed !== (seed = String(d.history))) readings = d.history.filter(Number.isFinite).slice(-119);
   readings.push(d.temperature);
   if (readings.length > 120) readings.shift();
   const band = d.temperature < low ? 'Below range' : d.temperature > high ? 'Above range' : 'In range';
@@ -319,7 +320,7 @@ else {
 const tick = () => { $('clock').textContent = now(); };
 tick();
 setInterval(tick, 1000);
-if (api) api.ondata = render;
+if (api) api.onstate = (state) => render({ ...initial, ...state });
 
     </script>
   </body>

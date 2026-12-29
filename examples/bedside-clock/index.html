@@ -340,7 +340,7 @@ function check() {
 render(initial);
 check();
 setInterval(check, 500);
-if (api) api.ondata = render;
+if (api) api.onstate = (state) => render({ ...initial, ...state });
 
     </script>
   </body>

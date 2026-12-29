@@ -16,7 +16,7 @@ def respond(value, targets):
             photo.write(image)
         print(f"Review {photo.name}", file=sys.stderr)
         request(
-            "/portal/data", {"feedback": "Photo saved for review."}, viewer=targets[0]
+            "/portal/state", {"feedback": "Photo saved for review."}, viewer=targets[0]
         )
 
 

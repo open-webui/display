@@ -3,17 +3,19 @@
   import portal from './portal.html?raw';
   import { permissions } from './capabilities';
   import type { Settings } from './media';
-  import { connect, trustedOrigin, type Info, type Layer } from './application';
+  import { connect, trustedOrigin, type Info, type Layer, type LayerState } from './application';
 
-  let { client, layer, viewer, snapshot, origin, settings, publish }: {
-    client: string; layer: Layer; viewer: Info; snapshot: object; origin: string; settings: Settings;
-    publish: (token: string, state?: object) => void;
+  let { client, layer, viewer, shared, origin, settings, publish }: {
+    client: string; layer: Layer; viewer: Info; shared: object; origin: string; settings: Settings;
+    publish: (token: string, value: LayerState) => Layer | undefined;
   } = $props();
 
   let frame = $state<HTMLIFrameElement>();
   let port: MessagePort | undefined;
   let disconnect: (() => void) | undefined;
   let booted = false;
+  const visible = $derived({ ...shared, ...layer.state });
+  let notified = '';
   const channel = crypto.getRandomValues(new Uint32Array(4)).join('-');
   const initial = untrack(() => layer);
   const overlay = initial.id !== undefined;
@@ -28,9 +30,9 @@
     (_, quote, path, query) => quote + path + '?access=' + initial.fileAccess + (query ? '&' : '')
   ) : proxied;
   const html = portal.replace('<!--THEME-->', overlay ? '<meta name="color-scheme" content="light dark">' : '')
-    .replace('__DATA__', encode(initial.data))
     .replace('data-viewer=""', 'data-viewer="' + encode(untrack(() => viewer)) + '"')
-    .replace('data-state=""', 'data-state="' + encode(untrack(() => snapshot)) + '"')
+    .replace('data-stores=""', 'data-stores="' + encode(initial.stores ?? {}) + '"')
+    .replace('data-state=""', 'data-state="' + encode(untrack(() => visible)) + '"')
     .replace('data-channel=""', 'data-channel="' + channel + '"')
     .replace('data-parent=""', 'data-parent="' + location.origin + '"') + content;
 
@@ -43,10 +45,19 @@
     }
     if (event.data?.portalConnect !== channel || !event.ports[0]) return;
     port = event.ports[0];
-    disconnect = connect(port, client, initial.token, state => publish(initial.token, state));
-    port.postMessage({state: snapshot});
+    disconnect = connect(port, client, initial.token, value => ({...shared, ...(publish(initial.token, value) ?? value).state}));
     port.postMessage({viewer});
-    if (layer !== initial) port.postMessage({data: layer.data});
+    sendState();
+  }
+
+  // An application hears about agent updates and other applications, never its own changes.
+  const outside = () => JSON.stringify([layer.updates ?? 0, shared]);
+  notified = untrack(outside);
+  function sendState() {
+    if (!port) return;
+    const current = outside();
+    port.postMessage({state: visible, notify: current !== notified});
+    notified = current;
   }
 
   $effect(() => {
@@ -54,19 +65,13 @@
     port?.postMessage({viewer: value});
   });
   $effect(() => {
-    const value = snapshot;
-    port?.postMessage({state: value});
-  });
-  $effect(() => {
-    const value = layer;
-    if (value !== initial) port?.postMessage({data: value.data});
+    void visible;
+    sendState();
   });
 
+  export function storesChanged(stores: string[]) { port?.postMessage({stores}); }
   export function windowRef() { return frame?.contentWindow; }
-  onDestroy(() => {
-    disconnect?.();
-    publish(initial.token);
-  });
+  onDestroy(() => disconnect?.());
 </script>
 
 <svelte:window onmessage={handshake} />

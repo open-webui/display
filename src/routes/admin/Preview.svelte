@@ -2,11 +2,11 @@
   import mediaFrame from './media.html?raw';
   import portal from '$lib/portal.html?raw';
 
-  let { id, apiKey, scope = '', data = 'null', draft, thumbnail = false, ready = $bindable(false), duration = $bindable(null) }: {
+  let { id, apiKey, scope = '', state: live = '{}', draft, thumbnail = false, ready = $bindable(false), duration = $bindable(null) }: {
     id: number;
     apiKey: string;
     scope?: string;
-    data?: string;
+    state?: string;
     draft?: string;
     thumbnail?: boolean;
     ready?: boolean;
@@ -45,7 +45,7 @@
     video = false;
     if (thumbnail && !visible) return;
     const edited = draft;
-    const initial = encodeURIComponent(data);
+    const initial = encodeURIComponent(live);
     const headers = { 'X-API-Key': apiKey };
     const controller = new AbortController();
     const { signal } = controller;
@@ -84,7 +84,7 @@
       }
       if (signal.aborted) return;
       files = mediaFiles;
-      html = portal.replace('__DATA__', initial) + content;
+      html = portal.replace('data-state=""', 'data-state="' + initial + '"') + content;
       srcdoc = files.size ? mediaFrame : html;
       ready = true;
     }

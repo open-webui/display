@@ -61,6 +61,7 @@ def run(
     overlay=None,
     respond=None,
     live=False,
+    store=None,
 ):
     """Send the adjacent HTML to explicit viewers. Follow one state key on the first viewer."""
     folder = Path(script).resolve().parent
@@ -76,12 +77,14 @@ def run(
         )
     if live:
         parser.add_argument(
-            "--update", type=inputs, help="Only send portal.data to the current page"
+            "--update", type=inputs, help="Only merge into portal.state on the current page"
         )
     if key:
         parser.add_argument(
             "--watch", action="store_true", help="Print new changes as JSON lines"
         )
+    if store:
+        parser.add_argument("--store", help=f"Shared store for {store}, by name or ID")
     args = parser.parse_args()
     watching = getattr(args, "watch", False)
     targets = []
@@ -97,7 +100,7 @@ def run(
         targets.append(viewer["id"])
     if getattr(args, "update", None) is not None:
         for target in targets:
-            request("/portal/data", args.update, viewer=target)
+            request("/portal/state", args.update, viewer=target)
         return
     filters = {"viewer": targets[0], "key": key}
     if watching:
@@ -113,6 +116,8 @@ def run(
             page = before + input_tag + initial + after[after.index("</script>") :]
         screens[target] = page
         body = {"viewer": target, "content": page, "trusted": trusted}
+        if getattr(args, "store", None):
+            body["stores"] = {store: {"id": args.store, "access": "write"}}
         if overlay:
             body.update(overlay=True, overlay_id=overlay, duration=12)
         if wait:

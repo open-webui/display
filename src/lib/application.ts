@@ -1,11 +1,14 @@
 import type { Discovery } from './capabilities';
 
-export type Layer = {
+/** One application's state, with the part it published itself for others to read. */
+export type LayerState = { state: object; published: object; version: number };
+export type Layer = LayerState & {
   content: string;
-  data: object | null;
+  updates?: number;
   token: string;
   fileAccess?: string;
   proxyAccess?: string;
+  stores?: Record<string, string>;
   trusted: boolean;
   id?: string;
   duration?: number;
@@ -21,7 +24,10 @@ export async function report(client: string, token: string, action: string, valu
   const response = await fetch('/viewers/' + client, {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body, redirect: 'error'
   });
-  if (!response.ok) throw Error((await response.json()).detail || 'Application request failed');
+  if (!response.ok) {
+    const { detail } = await response.json();
+    throw Object.assign(Error(typeof detail === 'string' ? detail : 'Application request failed'), { status: response.status });
+  }
   if (response.status !== 204) return response.json();
 }
 
@@ -37,7 +43,7 @@ export function trustedOrigin(value: string | null) {
   }
 }
 
-export function connect(port: MessagePort, client: string, token: string, publish: (state: object) => void) {
+export function connect(port: MessagePort, client: string, token: string, publish: (state: LayerState) => object) {
   let closed = false;
   let queue = Promise.resolve();
   let pending = 0;
@@ -53,7 +59,7 @@ export function connect(port: MessagePort, client: string, token: string, publis
     if (!data || closed) return;
     const {id, action, value} = data;
     if (action === 'close') return close();
-    if (!Number.isSafeInteger(id) || !['update', 'resolve', 'reject'].includes(action)) return;
+    if (!Number.isSafeInteger(id) || !['update', 'resolve', 'reject', 'store'].includes(action)) return;
     if (pending >= 32) return port.postMessage({id, error:'Too many requests'});
     pending++;
     queue = queue.then(async () => {
@@ -61,10 +67,10 @@ export function connect(port: MessagePort, client: string, token: string, publis
       try {
         const result = await report(client, token, action, value);
         if (closed) return;
-        if (action === 'update') publish(result.owned);
-        port.postMessage({id, value: action === 'update' ? result.state : result});
+        port.postMessage({id, value: action === 'update' ? publish(result) : result});
       } catch (error) {
-        if (!closed) port.postMessage({id, error: error instanceof Error ? error.message : 'Operation failed'});
+        if (!closed) port.postMessage({id, error: error instanceof Error ? error.message : 'Operation failed',
+          status: (error as { status?: number })?.status});
       } finally {
         pending--;
       }

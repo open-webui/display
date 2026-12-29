@@ -18,6 +18,14 @@ Send new input from another terminal.
 python examples/family-dashboard/agent.py Kitchen --update '{"week":[["17:30    Choir"]],"shopping":["Bread","Milk"],"reminder":"Pack the music folder"}'
 ```
 
+To share the shopping list between screens and agents, create a store and pass its name. The list then comes from the store, survives reloads and ignores `shopping` in the input.
+
+```sh
+curl "$PORTAL_URL/stores" -H "X-API-Key: $PORTAL_API_KEY" --json '{"name":"Shopping"}'
+python examples/family-dashboard/agent.py Kitchen --store Shopping
+curl -X PATCH "$PORTAL_URL/stores/Shopping" -H "X-API-Key: $PORTAL_API_KEY" --json '{"milk":{"name":"Milk","done":false}}'
+```
+
 ## Try this prompt
 
 > Put the family schedule and shopping list on the hallway screen. Track which groceries have been picked up.

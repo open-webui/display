@@ -472,7 +472,7 @@ function tick() {
 render(initial);
 tick();
 setInterval(tick, 1000);
-if (api) api.ondata = render;
+if (api) api.onstate = (state) => render({ ...initial, ...state });
 
     </script>
   </body>

@@ -15,6 +15,8 @@ from urllib.parse import unquote
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, model_validator
 
+from .models.stores import Attachment
+
 LIMIT = int(os.getenv("PORTAL_HISTORY_LIMIT", "50"))
 if LIMIT < 1:
     raise RuntimeError("PORTAL_HISTORY_LIMIT must be positive")
@@ -83,11 +85,13 @@ def linked_files(content: str | None) -> set[str]:
 class Selection(BaseModel):
     owner: str | None = None
     name: str = ""
-    # Inheriting viewers can have their own data for the broadcast HTML.
+    # Inheriting viewers can have their own state for the broadcast HTML.
     inherit: bool = False
     revision: int | None = None
     expires_at: float | None = None
-    data: dict | None = None
+    state: dict | None = None
+    # Kept apart from saved HTML, so reopening a revision never restores access.
+    stores: dict[str, Attachment] = Field(default_factory=dict)
 
 
 class Display:
@@ -161,13 +165,14 @@ class Display:
         self.write("current", selection)
         self.saved = True
 
-    def select(self, revision: int | None = None, screen: ScreenContent | None = None, *, inherit: bool = False, owner: str | None = None):
+    def select(self, revision: int | None = None, screen: ScreenContent | None = None, *, inherit: bool = False, owner: str | None = None,
+               stores: dict[str, Attachment] | None = None):
         if self.timer:
             self.timer.cancel()
             self.timer = None
         self.content = screen.content if screen else None
         self.files = linked_files(self.content)
-        self.selection = Selection(name=self.selection.name, inherit=inherit, revision=revision, owner=owner,
+        self.selection = Selection(name=self.selection.name, inherit=inherit, revision=revision, owner=owner, stores=stores or {},
                                    expires_at=time.time() + screen.duration if screen and screen.duration else None)
         self.persist()
 
@@ -195,14 +200,15 @@ class Display:
             self.memory[key] = saved
         self.history[key] = history_entry(key, created, saved)
 
-    def save(self, saved: SavedScreen, *, publish: bool, owner: str | None = None) -> HistoryEntry:
+    def save(self, saved: SavedScreen, *, publish: bool, owner: str | None = None,
+             stores: dict[str, Attachment] | None = None) -> HistoryEntry:
         live = self.selection.revision
         if not publish and LIMIT == 1 and live in self.history:
             raise HTTPException(409, "History needs room for both the live screen and a saved version")
         key = max(time.time_ns() // 1000, max(self.history, default=0) + 1)
         self.store(key, saved, time.time())
         if publish:
-            self.select(key, saved, owner=owner)
+            self.select(key, saved, owner=owner, stores=stores)
         elif self.viewer:
             self.persist()
         while len(self.history) > LIMIT:

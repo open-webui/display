@@ -2,6 +2,7 @@
   import { EventSource } from 'eventsource';
   import { onMount, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import Store from './Store.svelte';
   import AccessPanel, { type Access } from './Access.svelte';
   import Editor from './Editor.svelte';
   import SignIn from './SignIn.svelte';
@@ -15,17 +16,25 @@
   const pageSize = 10;
   let viewers = $state<Viewer[]>([]);
   let viewer = $state('');
-  let access = $state.raw<Access>({required: true, paired: [], pending: [], keys: []});
-  let page = $state<'Viewers' | 'API Keys' | ''>('');
+  let access = $state.raw<Access>({required: true, paired: [], pending: [], keys: [], stores: []});
+  let page = $state<'Viewers' | 'API Keys' | 'Stores' | ''>('');
+
+  let storeId = $state('');
+  const store = $derived(page === 'Stores' ? access.stores.find(s => s.id === storeId) : undefined);
+  // Match the authors recorded on stores.
+  const authors = $derived(new Map([
+    ...access.keys.map(k => ['key:' + k.id, k.name] as const), ...viewers.map(v => ['viewer:' + v.id, v.name] as const)
+  ]));
 
   function changePage(value: typeof page) {
     page = value;
+    storeId = '';
     filtering = false;
     query = '';
     drawer = false;
   }
   let overrides = $state(false);
-  let liveData = $state('null');
+  let liveState = $state('{}');
   const scopeOf = (id: string) => id ? '?viewer=' + id : '';
   const scope = $derived(scopeOf(viewer));
   const active = $derived(viewers.find(v => v.id === viewer));
@@ -156,7 +165,7 @@
     stream?.close();
     loading = false;
     viewer = id;
-    liveData = 'null';
+    liveState = '{}';
     selected = undefined;
     target = undefined;
     renaming = undefined;
@@ -181,7 +190,7 @@
       viewers = snapshot.viewers;
       access = snapshot.access;
       overrides = snapshot.overrides;
-      liveData = JSON.stringify(snapshot.data);
+      liveState = JSON.stringify(snapshot.state ?? {});
       const own = (id: string, items: Screen[]) => items.map(s => ({ ...s, viewer: id }));
       const shared = own('', snapshot.screens);
       const broadcast = shared.find(s => s.live);
@@ -442,6 +451,9 @@
           <button class="nav-item" aria-current={page === 'API Keys' ? 'page' : undefined} onclick={() => changePage('API Keys')}>
             <span class="glyph mask-[url(iconoir/icons/key.svg)]"></span>API Keys
           </button>
+          <button class="nav-item" aria-current={page === 'Stores' ? 'page' : undefined} onclick={() => changePage('Stores')}>
+            <span class="glyph mask-[url(iconoir/icons/database.svg)]"></span>Stores
+          </button>
         </nav>
         <div class="min-h-0 flex-1 overflow-y-auto pt-4 [scrollbar-width:none]" bind:this={list}>
           {#each sections as library (library.id)}
@@ -582,7 +594,11 @@
           <nav aria-label="Breadcrumb" class="crumb">
             <button class="hover:text-base-900 dark:hover:text-white" onclick={() => changePage('')}>Admin</button>
             <span class="glyph mask-[url(iconoir/icons/nav-arrow-right.svg)]"></span>
-            <h1>{page}</h1>
+            {#if store}
+              <button class="hover:text-base-900 dark:hover:text-white" onclick={() => changePage('Stores')}>Stores</button>
+              <span class="glyph mask-[url(iconoir/icons/nav-arrow-right.svg)]"></span>
+              <h1>{store.name}</h1>
+            {:else}<h1>{page}</h1>{/if}
           </nav>
         {:else}
           {#if screen}
@@ -610,12 +626,14 @@
         {/if}
       </header>
       {#if error}<p role="alert" class="px-3.5 text-xs text-base-700 dark:text-base-300">{error}</p>{/if}
-      {#if page}
-        {#key page}<AccessPanel {access} {page} {viewers} apiKey={key} view={selectViewer} />{/key}
+      {#if store}
+        {#key store.id}<Store {store} apiKey={key} {authors} />{/key}
+      {:else if page}
+        {#key page}<AccessPanel {access} {page} {viewers} apiKey={key} view={id => page === 'Stores' ? storeId = id : selectViewer(id)} />{/key}
       {:else if screen && !loading}
         <div class="grid min-h-0 flex-1 place-items-center overflow-auto px-3 py-1 [container-type:size] md:px-3.5 md:py-0">
           <div class="w-full min-w-0 max-w-[calc((100cqh-2.5rem)*16/9)] md:relative md:max-w-[calc((100cqh-4rem)*16/9)]">
-            <Preview id={screen.id} scope={screen.inherited ? '' : scope} data={screen.live ? liveData : 'null'} apiKey={key} bind:ready bind:duration />
+            <Preview id={screen.id} scope={screen.inherited ? '' : scope} state={screen.live ? liveState : '{}'} apiKey={key} bind:ready bind:duration />
             <div class="mt-1.5 flex items-center gap-0.5 text-xs text-base-600 md:absolute md:inset-x-0 dark:text-base-400">
               <time datetime={screen.created_at} class="mr-auto truncate">{date.format(posted)}, {time.format(posted)}{duration ? ' · ' + duration + 's' : ''}</time>
               <button class="icon tip" aria-label="Previous screen" disabled={index === 0} onclick={() => move(-1)}>
@@ -636,7 +654,7 @@
               <button class="group w-24 shrink-0 snap-center text-left first:ml-auto last:mr-auto" aria-current={!page && item.id === screen.id ? 'true' : undefined}
                 aria-label={name(item) + (item.live ? ' (on display)' : '')} onclick={() => selected = item.id}>
                 <div class="rounded-md transition-opacity opacity-60 group-hover:opacity-100 group-aria-current:opacity-100">
-                  <Preview id={item.id} scope={item.inherited ? '' : scope} data={item.live ? liveData : 'null'} apiKey={key} thumbnail />
+                  <Preview id={item.id} scope={item.inherited ? '' : scope} state={item.live ? liveState : '{}'} apiKey={key} thumbnail />
                 </div>
                 <span class="mt-1.5 flex items-center gap-1 text-[11px] text-base-500 group-aria-current:text-base-900 dark:group-aria-current:text-base-100">
                   {#if item.live && !sidebarOpen}{@render onDisplay()}{/if}

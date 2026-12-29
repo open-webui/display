@@ -60,18 +60,18 @@ curl --fail "$PORTAL_URL/portal" -H "X-API-Key: $PORTAL_API_KEY" \
 
 You can send the same JSON to MCP `set_portal`. Add `"duration":10` to clear after ten seconds, or send `{"content":null}` to clear immediately. Manage saved screens in [Admin](http://localhost:8000/admin) with your [API key](#api-keys).
 
-- `GET /portal` or `get_portal` lists connected viewers, capabilities, active overlay IDs and state. Use `viewer` to inspect one viewer's screen and data.
+- `GET /portal` or `get_portal` lists connected viewers, capabilities, active overlay IDs and state. Use `viewer` to inspect one viewer's screen.
 - Add `"viewer":"Kitchen"` to target a unique name or use its public ID. Portal remembers each browser by ID, even after a rename.
 - Omit `viewer` to replace or clear **all authorized screens**, including offline viewers. Only an unrestricted key or an admin can change the default for new connections. A targeted clear or expiry leaves just that viewer blank until its next screen or broadcast.
 - Overlays appear above the screen, accept no clicks and leave the underlying page running. They only go to connected viewers. The default lifetime is 10 seconds. Set `duration` to zero to keep one until stopped, replaced or disconnected.
 
 ### Saved screens
 
-Portal restores each viewer’s screen and latest `portal.data` after a reload or restart. Timers keep their original deadlines. You can update a saved viewer while it is offline. Its `get_portal` response has an empty `viewers` list until it reconnects. An unknown viewer returns `404` and an ambiguous name returns `409`.
+Portal restores each viewer’s screen and the state agents gave it after a reload or restart. Timers keep their original deadlines. You can update a saved viewer while it is offline. Its `get_portal` response has an empty `viewers` list until it reconnects. An unknown viewer returns `404` and an ambiguous name returns `409`.
 
-In [Admin](http://localhost:8000/admin), the sidebar lists the **Broadcast** library and each viewer's own history in collapsible sections. Each section shows the latest 10 screens and anything on display. Choose **Show more** for older ones, or **+** to create a screen there. A viewer following the broadcast shows that screen as a read-only preview. Publishing a broadcast replaces individual screens and resets data while keeping their histories.
+In [Admin](http://localhost:8000/admin), the sidebar lists the **Broadcast** library and each viewer's own history in collapsible sections. Each section shows the latest 10 screens and anything on display. Choose **Show more** for older ones, or **+** to create a screen there. A viewer following the broadcast shows that screen as a read-only preview. Publishing a broadcast replaces individual screens and resets state while keeping their histories.
 
-Every history operation accepts the same optional `viewer` query parameter or MCP argument. Use the same viewer when listing, saving, reading, renaming, showing or deleting revisions. Omitting it selects the broadcast library for unrestricted callers or the sole assigned library for a single-viewer key. Multi-viewer keys must select a viewer. Showing a revision restarts its duration with fresh data.
+Every history operation accepts the same optional `viewer` query parameter or MCP argument. Use the same viewer when listing, saving, reading, renaming, showing or deleting revisions. Omitting it selects the broadcast library for unrestricted callers or the sole assigned library for a single-viewer key. Multi-viewer keys must select a viewer. Showing a revision restarts its duration with empty state.
 
 ```sh
 curl "$PORTAL_URL/portal/history?viewer=Kitchen" -H "X-API-Key: $PORTAL_API_KEY"
@@ -88,20 +88,72 @@ Send a named overlay to one viewer.
   "overlay": true,
   "overlay_id": "timer",
   "duration": 0,
-  "content": "<output id='time'></output><script>portal.ondata = d => document.querySelector('#time').textContent = d.remaining</script>"
+  "content": "<output id='time'></output><script>portal.onstate = state => document.querySelector('#time').textContent = state.remaining</script>"
 }
 ```
 
-Update it without reloading. HTTP routing goes in the query string so arbitrary data keys are preserved.
+Update it without reloading. HTTP routing goes in the query string so the body can use any field names.
 
 ```sh
-curl "$PORTAL_URL/portal/data?viewer=Kitchen&overlay_id=timer" \
+curl "$PORTAL_URL/portal/state?viewer=Kitchen&overlay_id=timer" \
   -H "X-API-Key: $PORTAL_API_KEY" --json '{"remaining":"4:32"}'
 ```
 
-The equivalent MCP arguments for `set_portal_data` are `{"viewer":"Kitchen","overlay_id":"timer","data":{"remaining":"4:32"}}`. Each update replaces `portal.data` and runs `portal.ondata`. Omit `overlay_id` to update the screen, or use an empty string for the unnamed overlay. Without a viewer, a data update reaches all matching layers and keeps their HTML. A targeted screen update can supply different data to one viewer even when it displays broadcast HTML. Overlays, trusted applications, pending results and `portal.state` stay in memory only.
+The equivalent MCP arguments for `set_portal_state` are `{"viewer":"Kitchen","overlay_id":"timer","state":{"remaining":"4:32"}}`. Omit `overlay_id` to update the screen, or use an empty string for the unnamed overlay. See [Shared state](#shared-state).
 
 Reuse an overlay ID to replace it. Send `{"viewer":"Kitchen","overlay":true,"overlay_id":"timer","content":null}` to remove it. Omitting `overlay_id` addresses the unnamed overlay. Older callers of `set_portal` may use `id` as an alias. Each viewer supports 16 overlays. You can also stop them in **Viewer settings → Advanced → Active overlays**.
+
+## Shared stores
+
+A store is one JSON object that agents and screens share. It outlives screens, syncs live to every attached screen and needs no agent running. Agents create stores as they need them, or you can in **Admin → Stores**. The server key can already use every store. For other keys, choose [store access](#store-access) in **Admin → API Keys**.
+
+Send only what changes, at any depth. The rest stays.
+
+```sh
+curl -X PATCH "$PORTAL_URL/stores/Shopping" -H "X-API-Key: $PORTAL_API_KEY" --json '{"milk":{"qty":2},"bread":null}'
+curl "$PORTAL_URL/stores/Shopping" -H "X-API-Key: $PORTAL_API_KEY"
+```
+
+| HTTP | MCP tool | Purpose |
+| --- | --- | --- |
+| `GET /stores` | `list_stores` | List the stores this key can use, with each `rev` and who last changed it |
+| `POST /stores` | `create_store` | Create a store from a `name` and optional starting `data` |
+| `GET /stores/{store}` | `get_store` | Read the whole object, or some of it with `key` |
+| `PATCH /stores/{store}` | `update_store` | Merge changes. Over MCP, pass them as `data`. |
+
+- Use a store's name or its ID, which survives renames. Names are unique, ignoring case. Creating one that is taken returns `409`, even if the key cannot see that store.
+- Updates follow the same rules as [shared state](#shared-state). Objects merge, arrays replace, and null removes a key. A store cannot hold null as a value.
+- Changes to different fields never overwrite each other. When two callers write the same field, the last one wins.
+- Arrays replace in full, so two callers adding to one array can lose an entry. Give each entry its own key instead, such as `{"x7f2": {"name": "Milk", "added": 1798416000}}`, and sort by `added` when order matters.
+- For a large store, read only some top-level keys with `?key=milk&key=bread`, or a `key` array over MCP.
+- To wait for a change, pass the last `rev` as `since`. The request returns the latest data on change or after `timeout` (default 30 seconds, maximum 60). Over HTTP, `rev` is in the `ETag` header without its quotes, along with `X-Updated-At` and `X-Updated-By`. Over MCP, take it from `list_stores` before reading, so no change is missed.
+- To guard an update, pass `rev`. If the store has changed since, Portal returns `409` and writes nothing.
+- A store holds up to 1 MiB, set by `MAX_STORE_MIB`. Larger updates return `413`. Every change rewrites the store and attached screens read it again, so use one store per topic and keep logs and sensor history elsewhere.
+
+### Browse and edit in Admin
+
+Open a store in **Admin → Stores** to see its top-level keys. The list updates live as agents and screens make edits. Select an item to edit its JSON, or choose **Add item**. If someone else changes an item while you’re editing it, choose **Use latest** or **Keep mine** before saving. Rename or delete the store itself from **⋯** in the list of stores.
+
+### Use a store on a screen
+
+Attach stores when you show HTML on one paired viewer. The page only sees the alias you choose.
+
+```json
+{"viewer": "Kitchen", "content": "<h1>…</h1>", "stores": {"shopping": {"id": "Shopping", "access": "write"}}}
+```
+
+```js
+const list = portal.stores.shopping
+list.onchange = data => show(data)              // {milk: {qty: 2, done: false}}
+await list.update({ milk: { done: true } })
+```
+
+- `data` is the latest object. It is empty until the store loads.
+- `onchange` runs once the store has loaded, then after every change from any screen or agent, including this page's own. Don't call `update()` from it unconditionally.
+- `update(patch, {rev})` resolves with the new data. `rev` is optional. Errors carry the HTTP `status`. One update from a screen is limited to 128 KiB.
+- `access` is `read` or `write`. It defaults to `read`. An agent cannot attach more access than its own key has. Changing or revoking that key applies to its running screens immediately.
+- Anyone who can touch the screen can use its stores. Treat data written by a viewer as untrusted input.
+- Attachments survive reloads and restarts. Showing a saved screen again detaches its stores unless you pass `stores` in the request. Broadcasts, overlays, trusted applications and viewers without approval cannot use stores.
 
 ## Results and observations
 
@@ -120,19 +172,36 @@ Use `wait` on a single viewer to get one JSON result from a screen or overlay th
 
 This returns a response such as `{"result":{"language":"en-US"}}`. Use `portal.reject(message)` for errors. The first result wins. A waiting overlay closes on completion, rejection, timeout or caller disconnect. A primary screen remains displayed. The timeout defaults to 30 seconds, up to 120. Explicit duration still applies. With `wait` omitted, the response stays `{"ok":true}`.
 
-For ongoing observations use `portal.updateState()` in an application.
+## Shared state
 
-```js
-await portal.updateState({ occupancy: 2, temperature: 24 })
-await portal.updateState({ temperature: null })
+`portal.state` is one JSON object that agents and the page both read and write. Use it for what is happening on a screen now, and [stores](#shared-stores) for data to keep and share.
+
+An agent sends only the fields to change with `set_portal_state` or HTTP.
+
+```sh
+curl "$PORTAL_URL/portal/state?viewer=Kitchen" \
+  -H "X-API-Key: $PORTAL_API_KEY" --json '{"temperature":24,"alert":null}'
 ```
 
-The agent reads `viewers[0].state` from `get_portal({viewer:"Kitchen"})`. To wait for a change, pass the previous response's `revision` as `since` with the same viewer selection. The server returns the latest snapshot on change or timeout (default 30 seconds, maximum 60). Check `updated_at` for the last state change. Intermediate values can be overwritten.
+The page reads it and publishes its own values.
 
-- `portal.viewer` exposes the viewer's public ID, name, viewport and enabled capabilities.
-- `portal.state` is the current shared state. Sandboxed applications cannot read state published by trusted applications. Agent requests can read both.
-- Updates follow [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396). Objects merge, arrays replace, and null removes a key. Applications own their top-level keys until deletion or removal. Conflicts return `409`.
-- State is ephemeral. Limit updates to 10 per second per viewer, with bursts of 20. Total state is limited to 64 KiB. Individual viewer messages, including results, are limited to 128 KiB.
+```js
+portal.onstate = state => document.querySelector('#temp').textContent = state.temperature
+await portal.updateState({ occupancy: 2 })
+```
+
+- Updates follow [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396). Objects merge, arrays replace, and null removes a field.
+- `portal.onstate` runs when you set it, if there is state, and after every agent update. It does not run for the page's own `updateState()`, which resolves with the new state. Several quick updates can arrive as one call with the latest state.
+- Omit `viewer` to update every authorized screen. Each keeps its own copy, so a targeted update can give one viewer different values for the same broadcast HTML.
+- Values from an agent stay with the screen and survive restarts. Values from the page clear when it stops or its viewer disconnects. State on overlays and trusted applications stays in memory only.
+- When both set the same field, the latest write wins. If the page's value then clears, the agent's last value returns.
+- Showing new HTML starts with empty state.
+
+The agent reads `state` from `get_portal({viewer:"Kitchen"})`. `viewers[0].state` also includes overlays. To wait for a change, pass the previous response's `revision` as `since` with the same viewer selection. The server returns the latest snapshot on change or timeout (default 30 seconds, maximum 60). Check `updated_at` for the last state change. Intermediate values can be overwritten.
+
+Applications on the same viewer can read what the others publish with `updateState()`, except that sandboxed applications cannot read trusted ones. An application owns the top-level fields it publishes until they are removed. Another application publishing the same field gets a `409`. Agent requests can read everything.
+
+Limit `updateState()` to 10 calls per second per viewer, with bursts of 20. Published values are limited to 64 KiB in total. Individual viewer messages, including results, are limited to 128 KiB.
 
 ## Wake an agent on state changes
 
@@ -149,7 +218,7 @@ An application can call `portal.updateState({speaking:true})` when speech starts
 }
 ```
 
-Each changed top-level key carries its complete new value. A null value removes the key, including when the application stops or the viewer disconnects. Unchanged values produce no event. Clear a consumed transcript with `portal.updateState({transcript:null})` if the next utterance might be identical.
+Only changes made by the page produce events, so an agent never wakes itself with `set_portal_state`. Each changed top-level key carries its complete new value. When the application stops or the viewer disconnects, its values become null, or return to the agent's last value. Unchanged values produce no event. Clear a consumed transcript with `portal.updateState({transcript:null})` if the next utterance might be identical.
 
 ### Poll events over HTTP or MCP
 
@@ -233,10 +302,10 @@ Every application gets exactly seven members on `window.portal`.
 | Member | Purpose |
 | --- | --- |
 | `viewer` | Public viewer information, including `capabilities` |
-| `data` | Latest input from the agent |
-| `ondata` | Callback for initial and updated input |
-| `state` | Current observations visible to this application |
+| `state` | Current [shared state](#shared-state) |
+| `onstate` | Callback for state set by agents or other applications |
 | `updateState(patch)` | Publish a JSON Merge Patch |
+| `stores` | [Shared stores](#shared-stores) attached to this screen, by alias |
 | `resolve(value)` | Complete a waiting request with JSON |
 | `reject(message)` | Fail a waiting request |
 
@@ -385,19 +454,30 @@ Run `npm ci && npm run build` with Node 22.12+, then `uv run oportal`.
 
 ### API keys
 
-Keep your admin key private. In **Admin → API Keys**, select **Create key**, name the agent, select one or more viewers and optionally set an expiration. Copy the secret when it appears. Portal stores only its hash. You can edit assignments or revoke the key later.
+Keep your admin key private. In **Admin → API Keys**, select **Create key**, name the agent, choose its viewers and store access, and optionally set an expiration. Copy the secret when it appears. Portal stores only its hash. You can edit assignments or revoke the key later.
 
 Use `X-API-Key` for HTTP or a bearer token for MCP. For stdio, pass `--api-key` or set `PORTAL_API_KEY` in the client environment. Each agent can see and operate its assigned viewers, including their history, data, state, events and enabled inputs. Agents sharing a viewer share those permissions. Only the viewer can enable camera, microphone or Trusted mode.
 
 | Request without `viewer` | Scoped key behavior |
 | --- | --- |
-| Show, clear or update data | Apply to assigned viewers only. Overlays reach connected viewers. |
-| `get_portal` | List assigned online viewers. Return screen and data only for a single assignment. |
+| Show, clear or update state | Apply to assigned viewers only. Overlays reach connected viewers. |
+| `get_portal` | List assigned online viewers. Return screen and state only for a single assignment. |
 | History | Select the sole assigned viewer or return `409` when ambiguous. |
 | Capture or wait for a result | Require one eligible connected viewer. |
 | Poll or stream events | Return only events from assigned viewers. |
 
 Unassigned viewers return `404`. Invalid, expired or revoked keys return `401`. Removing access stops the key’s active applications and captures on those viewers. Reconnect event streams after editing a key. Removing all assignments grants no viewer access.
+
+#### Store access
+
+| Stores | API value | What the key can do |
+| --- | --- | --- |
+| **No access** | `{}` | Nothing. This is the default. |
+| **Read all** | `"read"` | Read every store, including new ones |
+| **Read, write and create** | `"write"` | Read and change every store, including new ones, and create stores |
+| **Selected stores** | `{"<store-id>":"write"}` | Read, or read and write, each store you choose |
+
+A key can have store access without any viewers. Changes apply immediately, including to screens the key already put up. Only administrators can rename or delete stores.
 
 ### Server keys
 
@@ -408,7 +488,7 @@ Unassigned viewers return `404`. Invalid, expired or revoked keys return `401`. 
 | Only `PORTAL_API_KEY` | This key also signs in to Admin. |
 | Neither key | The CLI reads or creates `portal.key` for single-key access. |
 
-Only administrators can approve viewers, rename other viewers, manage keys, delete history and manage the shared file library. Publishing new HTML that references shared files requires an admin key. Viewer settings still apply to administrators.
+`PORTAL_API_KEY` and the admin key can create, read and change every store. Only administrators can rename or delete stores, approve viewers, rename other viewers, manage keys, delete history and manage the shared file library. Publishing new HTML that references shared files requires an admin key. Viewer settings still apply to administrators.
 
 Use `--api-key`, `--admin-api-key`, the corresponding environment variables, or `PORTAL_API_KEY_FILE` and `PORTAL_ADMIN_API_KEY_FILE`. TOML options include `api_key`, `admin_api_key` and `require_approval`. Flags take precedence over environment variables, then TOML.
 
@@ -422,17 +502,27 @@ Send the admin key in `X-API-Key`. These operations stay out of the agent tool l
 | Approve a pending request | `POST /admin/viewers` with `{"id":"<request-id>","name":"Kitchen"}` |
 | Rename a viewer | `PATCH /admin/viewers/{id}` with `{"name":"Dining"}` |
 | Deny a pairing request | `DELETE /admin/pairings/{id}` |
-| Delete a viewer and its screens and data | `DELETE /admin/viewers/{id}` |
+| Delete a viewer and its screens and state | `DELETE /admin/viewers/{id}` |
 | List key metadata | `GET /admin/keys` |
+| List stores | `GET /admin/stores` |
+| Rename or delete a store | `PATCH /admin/stores/{id}` with `{"name":"Groceries"}`, or `DELETE /admin/stores/{id}`. Deleting removes its data. |
 | Issue a key | `POST /admin/keys` with `{"name":"Cooking agent","viewers":["<viewer-id>"],"expires_at":null}`. Copy `key` from the response. |
-| Edit a key | `PATCH /admin/keys/{id}` with any of `name`, `viewers` or `expires_at` (a future timestamp with timezone or null). |
+| Edit a key | `PATCH /admin/keys/{id}` with any of `name`, `viewers`, `stores` (a [store access](#store-access) value) or `expires_at` (a future timestamp with timezone or null). |
 | Revoke a key | `DELETE /admin/keys/{id}` |
 
 The viewer starts with `POST /pairings` and an empty JSON object, then polls `GET /pairings/{id}` with the same cookie. The displayed digits help identify the browser. Only Admin can approve it.
 
 ### Storage and proxy
 
-Portal stores screens, live data and history under `PORTAL_DATA/history`. The history limit applies separately to each viewer and the broadcast library. Use `--no-persist` to keep these in memory until the server stops. Pairings and scoped key records still persist under `PORTAL_DATA/access`. Keep this directory private.
+Portal stores screens, state set by agents and history under `PORTAL_DATA/history`. The history limit applies separately to each viewer and the broadcast library. Use `--no-persist` to keep these in memory until the server stops. Pairings and scoped key records still persist under `PORTAL_DATA/access`. Keep this directory private.
+
+[Shared stores](#shared-stores) use SQLite in `PORTAL_DATA/app.db` by default. To use Postgres instead, install `oportal[postgres]` and set `PORTAL_DATABASE_URL`, `PORTAL_DATABASE_URL_FILE` or `database_url` in TOML. The Docker image includes the driver.
+
+```sh
+PORTAL_DATABASE_URL=postgresql://portal:password@localhost/portal uvx 'oportal[postgres]@latest'
+```
+
+Only stores move to Postgres. Screens, pairings, keys and uploads stay in `PORTAL_DATA`, so back up both. Run one Portal server per database. Portal creates and updates its own tables when it starts. Switching databases does not copy existing documents. If Postgres becomes unavailable, store requests return `503` and screens keep running. `--no-persist` keeps stores in memory and cannot be combined with Postgres.
 
 If CORS blocks a public HTTPS feed, use `fetch('/proxy?url=' + encodeURIComponent(url))`. Restrict hosts with a comma-separated list or disable the proxy with `PORTAL_PROXY_ALLOWED_HOSTS=''`. With approval enabled, use literal quoted `/files/…` or `/proxy?…` paths so Portal can attach temporary access links to running sandboxed pages. Scoped agents cannot issue proxy links. Restrict proxy hosts carefully if you use `PORTAL_PROXY_HEADERS`. Protect access logs that contain temporary URLs.
 
@@ -441,6 +531,7 @@ PORTAL_DATA=data/
 PORTAL_PERSIST=1
 PORTAL_HISTORY_LIMIT=50
 PORTAL_PROXY_ALLOWED_HOSTS='*'
+MAX_STORE_MIB=1
 MAX_HTML_MB=2
 MAX_PROXY_MB=2
 MAX_UPLOAD_MIB=500

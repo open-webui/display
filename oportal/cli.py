@@ -136,6 +136,20 @@ def start(host: str | None, port: int | None, api_key: str | None, config: Path 
         os.environ.setdefault("PORTAL_REQUIRE_APPROVAL", str(settings["require_approval"]))
     if no_persist:
         os.environ["PORTAL_PERSIST"] = "0"
+    database_url = os.getenv("PORTAL_DATABASE_URL")
+    database_file = os.getenv("PORTAL_DATABASE_URL_FILE")
+    if database_url and database_file:
+        raise click.UsageError("PORTAL_DATABASE_URL and PORTAL_DATABASE_URL_FILE are mutually exclusive.")
+    if database_file:
+        try:
+            database_url = Path(database_file).read_text().strip()
+        except (OSError, UnicodeError) as exc:
+            raise click.ClickException(str(exc)) from exc
+    database_url = database_url or settings.get("database_url")
+    if database_url is not None and not isinstance(database_url, str):
+        raise click.UsageError("database_url must be a string.")
+    if database_url:
+        os.environ["PORTAL_DATABASE_URL"] = database_url
     if "webhooks" in settings and "PORTAL_WEBHOOKS" not in os.environ:
         os.environ["PORTAL_WEBHOOKS"] = json.dumps(settings["webhooks"])
     if admin_api_key is not None:

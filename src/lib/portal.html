@@ -3,13 +3,13 @@
 <style>
   :root[data-portal-idle], :root[data-portal-idle] * { cursor: none !important }
 </style>
-<script data-initial="__DATA__" data-viewer="" data-channel="" data-state="" data-parent="">
+<script data-viewer="" data-stores="" data-channel="" data-state="" data-parent="">
 (() => {
   const config = document.currentScript.dataset;
   const decode = value => JSON.parse(decodeURIComponent(value));
   const { port1: port, port2 } = new MessageChannel();
   const pending = new Map();
-  let sequence = 0, ondata, state = decode(config.state || '{}');
+  let sequence = 0, onstate, state = decode(config.state || '{}');
 
   function call(action, value) {
     const id = ++sequence;
@@ -21,15 +21,53 @@
     });
   }
 
+  // Shared data. Every call names an attached alias and is authorized by the server.
+  const stores = Object.create(null), refresh = {};
+  function openStore(store, access) {
+    let data = {}, rev, onchange = null, timer;
+    function accept(value) {
+      // Replies can arrive out of order. Null means nothing changed.
+      if (value && (rev === undefined || Number(value.rev) > Number(rev))) {
+        ({ data, rev } = value);
+        // A page error must not look like a failed request.
+        try { onchange?.(data) } catch (error) { reportError(error) }
+      }
+      return data;
+    }
+    refresh[store] = async () => {
+      clearTimeout(timer);
+      try {
+        accept(await call('store', { store, method: 'get', rev }));
+      } catch (error) {
+        // Try again unless access was refused.
+        if (error.status >= 400 && error.status < 429) console.error('Store ' + store + ': ' + error.message);
+        else timer = setTimeout(refresh[store], 2000);
+      }
+    };
+    refresh[store]();
+    return {
+      access,
+      get data() { return data },
+      get onchange() { return onchange },
+      set onchange(callback) {
+        onchange = callback;
+        if (rev !== undefined) callback?.(data);
+      },
+      update: async (patch, { rev } = {}) => accept(await call('store', { store, method: 'update', data: patch, rev }))
+    };
+  }
+  for (const [name, access] of Object.entries(decode(config.stores || '{}'))) stores[name] = openStore(name, access);
+
   const portal = window.portal = {
     viewer: decode(config.viewer || '{}'),
-    data: decode(config.initial),
-    get ondata() { return ondata },
-    set ondata(callback) {
-      ondata = callback;
-      if (this.data !== null) callback?.(this.data);
-    },
     get state() { return state },
+    // Runs for changes made elsewhere. updateState() resolves with the application's own.
+    get onstate() { return onstate },
+    set onstate(callback) {
+      onstate = callback;
+      if (Object.keys(state).length) callback?.(state);
+    },
+    stores,
     async updateState(patch) {
       state = await call('update', patch);
       return state;
@@ -42,14 +80,14 @@
     if (data.id !== undefined) {
       const request = pending.get(data.id);
       pending.delete(data.id);
-      if (data.error) request?.reject(Error(data.error));
+      if (data.error) request?.reject(Object.assign(Error(data.error), { status: data.status }));
       else request?.resolve(data.value);
-    } else if (data.state) state = data.state;
-    else if (data.viewer) portal.viewer = data.viewer;
-    else if ('data' in data) {
-      portal.data = data.data;
-      ondata?.(portal.data);
-    }
+    } else if (data.stores) {
+      for (const name of data.stores) refresh[name]?.();
+    } else if (data.state) {
+      state = data.state;
+      if (data.notify) onstate?.(state);
+    } else if (data.viewer) portal.viewer = data.viewer;
   };
   if (config.channel) parent.postMessage({ portalConnect: config.channel }, config.parent, [port2]);
   addEventListener('pagehide', () => port.postMessage({ action: 'close' }));

@@ -1,9 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
   import { initial, monitorCapture, type Capabilities, type Discovery } from '$lib/capabilities';
   import Application from '$lib/Application.svelte';
-  import { report, trustedOrigin, type Layer, type Info } from '$lib/application';
+  import { report, trustedOrigin, type Layer, type LayerState, type Info } from '$lib/application';
   import Pairing from '$lib/Pairing.svelte';
   import Standby from '$lib/Standby.svelte';
   import ViewerSettings from '$lib/ViewerSettings.svelte';
@@ -16,22 +15,19 @@
   const timers = new Map<string, number>();
   const applications: Record<string, Application | undefined> = {};
   let origin = $state('');
-  // Share only this browser's acknowledged state, without putting values on public SSE.
-  const observations = new SvelteMap<string, object>();
-  function publish(token: string, state?: object) {
-    if (state) observations.set(token, state);
-    else observations.delete(token);
+  const layers = $derived(screen ? [screen, ...overlays] : overlays);
+  function update(token: string, value: LayerState, agent = false) {
+    const merge = (layer: Layer) => layer.token !== token ? layer : {
+      // Replies and events can arrive out of order.
+      ...layer, ...(value.version >= layer.version && value), updates: (layer.updates ?? 0) + Number(agent)
+    };
+    if (screen) screen = merge(screen);
+    overlays = overlays.map(merge);
+    return [screen, ...overlays].find(layer => layer?.token === token);
   }
-  const snapshot = $derived.by(() => {
-    const visible = Object.create(null);
-    const trusted = Object.create(null);
-    for (const layer of screen ? [screen, ...overlays] : overlays) {
-      const value = observations.get(layer.token);
-      if (!layer.trusted) Object.assign(visible, value);
-      Object.assign(trusted, value);
-    }
-    return {public: visible, trusted};
-  });
+  // Sandboxed applications cannot read what trusted ones publish.
+  const shared = (reader: Layer) => Object.assign({}, ...layers
+    .filter(layer => layer.token !== reader.token && (reader.trusted || !layer.trusted)).map(layer => layer.published));
   let capabilities = $state.raw<Discovery>({capture: {}, sandboxed: initial('unknown'), trusted: initial('disabled')});
   function discover(context: keyof Discovery, value: Partial<Capabilities>) {
     if (JSON.stringify(capabilities[context]) === JSON.stringify(value)) return;
@@ -154,7 +150,6 @@
     timers.forEach(id => clearTimeout(id));
     timers.clear();
     overlays = [];
-    observations.clear();
     info = undefined;
     viewerId = '';
     screen = undefined;
@@ -263,9 +258,9 @@
       if (layer.duration && layer.duration * 1000 <= 2147483647)
         timers.set(layer.token, window.setTimeout(() => removeOverlay(layer.token), layer.duration * 1000));
     });
-    stream.addEventListener('overlay-data', event => {
-      const {id, data} = JSON.parse(event.data);
-      overlays = overlays.map(item => item.id === id ? {...item, data} : item);
+    stream.addEventListener('state', event => {
+      const {token, ...value} = JSON.parse(event.data);
+      update(token, value, true);
     });
     stream.onmessage = event => {
       if (viewerId !== event.lastEventId) {
@@ -275,8 +270,9 @@
       const layer = JSON.parse(event.data);
       screen = layer.content === null || (layer.trusted && !preferences.trusted) ? undefined : layer;
     };
-    stream.addEventListener('data', event => {
-      if (screen) screen = { ...screen, data: JSON.parse(event.data) };
+    stream.addEventListener('stores', event => {
+      const {token, stores} = JSON.parse(event.data);
+      applications[token]?.storesChanged(stores);
     });
   }
 
@@ -370,10 +366,10 @@
   <Standby {status} {dark} trusted={preferences.trusted} {toggleTheme} {openSettings} />
 {/if}
 {#if info}
-  {#each screen ? [screen, ...overlays] : overlays as layer (layer.token)}
+  {#each layers as layer (layer.token)}
     {#if !layer.trusted || (origin && preferences.trusted && info.trusted)}
-      <Application bind:this={applications[layer.token]} {layer} client={viewerId} viewer={info} settings={preferences} {publish}
-        snapshot={layer.trusted ? snapshot.trusted : snapshot.public} {origin} />
+      <Application bind:this={applications[layer.token]} {layer} client={viewerId} viewer={info} settings={preferences} publish={update}
+        shared={shared(layer)} {origin} />
     {/if}
   {/each}
 {/if}

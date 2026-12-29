@@ -6,6 +6,9 @@
     apiKey: string; scope: string; id?: number; title: string; close: () => void; saved: (id: number) => void;
   } = $props();
 
+  // Load CodeMirror only when editing.
+  const editor = import('./CodeEditor.svelte');
+
   let dialog: HTMLDialogElement;
   let draft = $state('');
   let original = $state('');
@@ -17,10 +20,7 @@
 
   onMount(() => {
     dialog.showModal();
-    if (!id) {
-      dialog.querySelector('textarea')?.focus();
-      return;
-    }
+    if (!id) return;
     const controller = new AbortController();
     fetch('/portal/history/' + id + scope, { headers: { 'X-API-Key': apiKey }, signal: controller.signal })
       .then(async response => {
@@ -71,12 +71,18 @@
         <span class="glyph size-4 mask-[url(iconoir/icons/xmark.svg)]"></span>
       </button>
     </header>
-    <div class="min-h-0 flex-1 overflow-auto rounded-2xl bg-base-50 dark:bg-base-950">
-      <textarea placeholder="Enter HTML…" class="size-full resize-none p-4 font-mono text-xs leading-5 md:px-3.5 outline-none placeholder:text-base-500" hidden={preview} aria-label="HTML"
-        spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" disabled={(!!id && !original) || saving} bind:value={draft}
-        onkeydown={e => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); void save(); } }}></textarea>
+    <div class="min-h-0 flex-1 overflow-hidden rounded-2xl border border-base-100/80 bg-base-50/60 dark:border-base-850 dark:bg-base-950/40">
+      <div class="h-full py-1" hidden={preview}>
+        {#if !id || original}
+          {#await editor then { default: CodeEditor }}
+            <CodeEditor bind:value={draft} language="html" label="HTML" placeholder="Enter HTML…" readonly={saving} autofocus {save} />
+          {:catch}
+            <p role="alert" class="p-3 text-xs">Could not load the editor. Reload the page.</p>
+          {/await}
+        {/if}
+      </div>
       {#if preview}
-        <div class="grid h-full items-center"><Preview {apiKey} id={id ?? 0} {draft} /></div>
+        <div class="grid h-full items-center overflow-auto"><Preview {apiKey} id={id ?? 0} {draft} /></div>
       {/if}
     </div>
     {#if error}<p class="mt-2 text-xs" role="alert">{error}</p>{/if}

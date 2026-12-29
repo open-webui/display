@@ -288,7 +288,7 @@ async function ask(text) {
     note(error.message);
   }
 }
-if (api) api.ondata = (d) => { if (d.reply) reply(d.reply); };
+if (api) api.onstate = (state) => { if (state.reply) reply(state.reply); };
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let mic;

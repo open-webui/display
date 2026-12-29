@@ -1,40 +1,50 @@
 <script module lang="ts">
   type Item = { id: string; name: string };
   type Device = Item & { browser?: string; online: boolean; last_seen?: string };
-  type ApiKey = Item & { created_at: string; viewers: string[]; expires_at: string | null };
+  type Level = 'read' | 'write';
+  type ApiKey = Item & { created_at: string; viewers: string[]; stores: Level | Record<string, Level>; expires_at: string | null };
+  type Store = Item & { created_at: string };
   export type Access = {
     required: boolean;
     pending: (Item & { code: string; browser: string; ip: string; previous: boolean })[];
     paired: Device[];
     keys: ApiKey[];
+    stores: Store[];
   };
-</script>
 
-<script lang="ts">
-  import { tick } from 'svelte';
-
-  let { page, access, viewers, apiKey, view }: {
-    page: 'Viewers' | 'API Keys'; access: Access; viewers: Device[];
-    apiKey: string; view: (id: string) => void;
-  } = $props();
-
-  const devices = $derived(access.required ? access.paired : viewers.filter(v => v.id.length === 24));
-  const keys = $derived(page === 'API Keys');
-  const names = $derived(new Map(devices.map(d => [d.id, d.name])));
-  let search = $state('');
-  const query = $derived(search.trim().toLowerCase());
-  const rows = $derived(keys ? access.keys : devices);
-  const matches = $derived(rows.filter(row => [
-    row.name, ...('viewers' in row ? row.viewers.map(id => names.get(id)) : [row.browser])
-  ].some(value => value?.toLowerCase().includes(query))));
-
-  function lastSeen(value: string, current: number) {
+  export function ago(value: string, current: number) {
     const minutes = Math.max(0, Math.floor((current - Date.parse(value)) / 60000));
     if (minutes < 1) return 'Just now';
     if (minutes < 60) return minutes + 'm ago';
     if (minutes < 1440) return Math.floor(minutes / 60) + 'h ago';
     return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   }
+</script>
+
+<script lang="ts">
+  import { tick } from 'svelte';
+
+  let { page, access, viewers, apiKey, view }: {
+    page: 'Viewers' | 'API Keys' | 'Stores'; access: Access; viewers: Device[];
+    apiKey: string; view: (id: string) => void;
+  } = $props();
+
+  const devices = $derived(access.required ? access.paired : viewers.filter(v => v.id.length === 24));
+  const keys = $derived(page === 'API Keys');
+  const shared = $derived(page === 'Stores');
+  const storeNames = $derived(new Map(access.stores.map(s => [s.id, s.name])));
+  const names = $derived(new Map(devices.map(d => [d.id, d.name])));
+  let search = $state('');
+  const query = $derived(search.trim().toLowerCase());
+  const rows = $derived<(ApiKey | Device | Store)[]>(keys ? access.keys : shared ? access.stores : devices);
+  function describe(row: ApiKey | Device | Store) {
+    if ('viewers' in row) return [
+      ...row.viewers.map(id => names.get(id) ?? 'Unavailable'),
+      ...typeof row.stores === 'string' ? ['All stores (' + row.stores + ')'] : Object.entries(row.stores).map(([id, level]) => (storeNames.get(id) ?? 'Unavailable') + ' (' + level + ')')
+    ].join(', ') || 'No access';
+    return shared ? row.id : 'browser' in row ? row.browser ?? '' : '';
+  }
+  const matches = $derived(rows.filter(row => [row.name, describe(row)].some(value => value.toLowerCase().includes(query))));
 
   let drafts = $state<Record<string, string>>({});
   let busy = $state(false);
@@ -45,6 +55,10 @@
   let action = $state('');
   let name = $state('');
   let assigned = $state<string[]>([]);
+  let scope = $state('none');
+  let granted = $state<Record<string, string>>({});
+  const stores = $derived(scope === 'read' || scope === 'write' ? scope
+    : scope === 'selected' ? Object.fromEntries(Object.entries(granted).filter(([, level]) => level)) : {});
   let expiration = $state('');
   let lifetime = $state('never');
   let secret = $state('');
@@ -65,7 +79,7 @@
     busy = true;
     error = '';
     try {
-      const response = await fetch('/admin/' + path, {
+      const response = await fetch('/' + path, {
         method, redirect: 'error', headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' },
         body: body && JSON.stringify(body)
       });
@@ -98,6 +112,8 @@
     name = item?.name ?? '';
     const key = access.keys.find(k => k.id === item?.id);
     assigned = key?.viewers.slice() ?? [];
+    granted = typeof key?.stores === 'object' ? { ...key.stores } : {};
+    scope = typeof key?.stores === 'string' ? key.stores : Object.keys(granted).length ? 'selected' : 'none';
     expiration = '';
     lifetime = key?.expires_at ? 'custom' : 'never';
     if (key?.expires_at) {
@@ -110,12 +126,12 @@
 
   async function submit() {
     if (busy) return;
-    const path = (keys ? 'keys' : 'viewers') + (target ? '/' + target.id : '');
+    const path = shared && !target ? 'stores' : 'admin/' + (keys ? 'keys' : shared ? 'stores' : 'viewers') + (target ? '/' + target.id : '');
     const remove = action === 'Delete' || action === 'Revoke';
     const expiry = lifetime === 'custom' ? new Date(expiration) : lifetime === 'never' ? null : new Date(Date.now() + Number(lifetime) * 86400000);
     const result = await request(path, remove ? 'DELETE' : target ? 'PATCH' : 'POST', remove ? undefined : {
       name: name.trim(),
-      ...(keys && { viewers: assigned, expires_at: expiry?.toISOString() ?? null })
+      ...(keys && { viewers: assigned, stores, expires_at: expiry?.toISOString() ?? null })
     });
     if (result?.key) {
       secret = result.key;
@@ -141,20 +157,20 @@
         <span class="glyph mask-[url(iconoir/icons/xmark.svg)]"></span>
       </button>
     {/if}
-    {#if keys}
-      <button class="toolbar-action" onclick={() => open('Create key')}>
-        <span aria-hidden="true" class="glyph size-3 mask-[url(iconoir/icons/plus.svg)]"></span>Create key
+    {#if keys || shared}
+      <button class="toolbar-action" onclick={() => open(keys ? 'Create key' : 'Create store')}>
+        <span aria-hidden="true" class="glyph size-3 mask-[url(iconoir/icons/plus.svg)]"></span>{keys ? 'Create key' : 'Create store'}
       </button>
     {/if}
   </div>
   {#if error && !dialog?.open}<p role="alert" class="my-2 text-xs md:mx-2">{error}</p>{/if}
-  {#if !keys && access.pending.length}
+  {#if page === 'Viewers' && access.pending.length}
     <section aria-labelledby="requests-heading" class="mb-4 px-2">
       <h2 id="requests-heading" class="py-1.5 text-xs uppercase text-base-900 dark:text-base-100">Pairing requests</h2>
       {#each access.pending as item (item.id)}
         <form class="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 py-2 @lg:grid-cols-[1fr_auto_auto]" onsubmit={e => {
           e.preventDefault();
-          void request('viewers', 'POST', { id: item.id, name: (drafts[item.id] ?? item.name).trim() });
+          void request('admin/viewers', 'POST', { id: item.id, name: (drafts[item.id] ?? item.name).trim() });
         }}>
           <div class="flex min-w-0 items-center gap-2">
             <span class="grid size-6 shrink-0 place-items-center rounded-full bg-base-100/60 dark:bg-base-850">
@@ -172,7 +188,7 @@
           </div>
           <span class="whitespace-nowrap text-xs font-medium tracking-widest text-base-900 tabular-nums dark:text-white">{item.code.slice(0,3)} {item.code.slice(3)}</span>
           <div class="col-span-2 flex items-center justify-end gap-1 @lg:col-span-1">
-            <button type="button" class="secondary" disabled={busy} onclick={() => request('pairings/' + item.id, 'DELETE')}>Deny</button>
+            <button type="button" class="secondary" disabled={busy} onclick={() => request('admin/pairings/' + item.id, 'DELETE')}>Deny</button>
             <button class="primary" disabled={busy || !(drafts[item.id] ?? item.name).trim()}>Approve</button>
           </div>
           {#if item.previous}<p class="col-span-full ps-8 text-[11px] text-base-600 dark:text-base-400">Approving this browser restores its saved screens.</p>{/if}
@@ -186,23 +202,22 @@
       <thead class="text-start text-base-800 uppercase dark:text-base-200">
         <tr>
           <th scope="col">Name</th>
-          <th scope="col" class="hidden @lg:table-cell">{keys ? 'Viewers' : 'Browser'}</th>
-          <th scope="col" class="hidden @2xl:table-cell">{keys ? 'Created' : 'Last seen'}</th>
-          <th scope="col" class="w-26 @lg:w-32">{keys ? 'Expires' : 'Status'}</th>
+          <th scope="col" class="hidden @lg:table-cell">{keys ? 'Access' : shared ? 'ID' : 'Browser'}</th>
+          <th scope="col" class="hidden @2xl:table-cell">{keys || shared ? 'Created' : 'Last seen'}</th>
+          <th scope="col" class="w-26 @lg:w-32">{keys ? 'Expires' : shared ? 'API keys' : 'Status'}</th>
           <th scope="col" class="w-9 pointer-coarse:w-12"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
         {#each matches as row (row.id)}
-          {const details = $derived('viewers' in row
-            ? row.viewers.map(id => names.get(id) ?? 'Unavailable').join(', ') || 'No viewers'
-            : row.browser ?? '')}
+          {const details = $derived(describe(row))}
           <tr class="hover:bg-base-50 focus-within:bg-base-50 dark:hover:bg-base-850/50 dark:focus-within:bg-base-850/50">
             <td>
               <button aria-label={row.name} aria-describedby={'details-' + row.id} class="flex w-full items-center gap-2 text-start hover:underline"
                 onclick={() => keys ? open('Edit key', row) : view(row.id)}>
                 <span class="grid size-6 shrink-0 place-items-center rounded-full bg-base-100/60 dark:bg-base-850">
                   {#if keys}<span class="glyph mask-[url(iconoir/icons/key.svg)]"></span>
+                  {:else if shared}<span class="glyph mask-[url(iconoir/icons/database.svg)]"></span>
                   {:else}<span class="glyph mask-[url(iconoir/icons/web-window.svg)]"></span>{/if}
                 </span>
                 <span class="min-w-0">
@@ -215,11 +230,14 @@
             {#if 'viewers' in row}
               <td class="hidden truncate @2xl:table-cell">{stamp(row.created_at)}</td>
               <td>{row.expires_at ? (+new Date(row.expires_at) <= now ? 'Expired' : stamp(row.expires_at)) : 'Never'}</td>
+            {:else if 'created_at' in row}
+              <td class="hidden truncate @2xl:table-cell">{stamp(row.created_at)}</td>
+              <td>{access.keys.filter(k => typeof k.stores === 'string' || row.id in k.stores).length || 'None'}</td>
             {:else}
               <td class="hidden truncate @2xl:table-cell">
                 {#if row.online}Now
                 {:else if row.last_seen}
-                  <time datetime={row.last_seen} title={new Date(row.last_seen).toLocaleString()}>{lastSeen(row.last_seen, now)}</time>
+                  <time datetime={row.last_seen} title={new Date(row.last_seen).toLocaleString()}>{ago(row.last_seen, now)}</time>
                 {:else}—{/if}
               </td>
               <td>
@@ -245,7 +263,12 @@
     <div class="empty">
       <span class="glyph mask-[url(iconoir/icons/key.svg)]"></span>
       <h2>No API keys yet</h2>
-      <p>Create a key to give an agent access to selected viewers.</p>
+      <p>Create a key to give an agent access to selected viewers and stores.</p>
+    </div>
+  {:else if shared}
+    <div class="empty">
+      <h2>No stores yet</h2>
+      <p>Create a store for data your agents and screens share.</p>
     </div>
   {:else if !access.pending.length}
     <div class="empty">
@@ -261,11 +284,11 @@
   {#if target}
     {#if !keys}
       <button role="menuitem" class="option" onclick={() => target && view(target.id)}>
-        <span class="glyph mask-[url(iconoir/icons/eye.svg)]"></span>View screen
+        <span class="glyph mask-[url(iconoir/icons/eye.svg)]"></span>{shared ? 'View items' : 'View screen'}
       </button>
     {/if}
-    {#if keys || access.required}
-      <button role="menuitem" class="option" onclick={() => open(keys ? 'Edit key' : 'Rename viewer', target)}>
+    {#if keys || shared || access.required}
+      <button role="menuitem" class="option" onclick={() => open(keys ? 'Edit key' : shared ? 'Rename store' : 'Rename viewer', target)}>
         <span class="glyph mask-[url(iconoir/icons/edit-pencil.svg)]"></span>{keys ? 'Edit' : 'Rename'}
       </button>
       <button role="menuitem" class="option" onclick={() => open(keys ? 'Revoke' : 'Delete', target)}>
@@ -276,7 +299,7 @@
 </div>
 
 <dialog bind:this={dialog} aria-labelledby="access-title" oncancel={e => { if (busy) e.preventDefault(); }}
-  onclose={() => { secret = error = action = ''; }} class="panel">
+  onclose={() => { if (!dialog.open) secret = error = action = ''; }} class="panel">
   <form onsubmit={e => { e.preventDefault(); if (secret) dialog.close(); else void submit(); }}>
     <div class="mb-2 flex items-center justify-between">
       <h2 class="text-xs text-base-600 dark:text-base-400" id="access-title">{action}</h2>
@@ -294,10 +317,10 @@
         </button>
       </div>
     {:else if action === 'Delete' || action === 'Revoke'}
-      <p class="break-words">{action} <strong class="font-medium">{name}</strong>? {keys ? 'Agents using this key will lose access immediately.' : 'This will disconnect the browser and permanently delete all screens and data saved for this viewer.'}</p>
+      <p class="break-words">{action} <strong class="font-medium">{name}</strong>? {keys ? 'Agents using this key will lose access immediately.' : shared ? 'This permanently deletes every document in this store. Screens and agents using it will lose access immediately.' : 'This will disconnect the browser and permanently delete all screens and data saved for this viewer.'}</p>
     {:else if action}
       <input class="block h-7 w-full bg-transparent text-sm font-medium outline-hidden placeholder:text-base-400 dark:placeholder:text-base-600"
-        aria-label={keys ? 'Name' : 'Viewer name'} placeholder={keys ? 'Key name' : 'Viewer name'}
+        aria-label={keys ? 'Name' : shared ? 'Store name' : 'Viewer name'} placeholder={keys ? 'Key name' : shared ? 'Store name' : 'Viewer name'}
         maxlength="64" required bind:value={name} autocomplete="off" />
       {#if keys}
         <fieldset class="mt-4 text-xs">
@@ -312,11 +335,40 @@
                 <span class="glyph size-4 opacity-0 mask-[url(iconoir/icons/check.svg)] peer-checked:opacity-100"></span>
               </label>
             {:else}
-              <p class="text-base-500">Add a viewer before creating a key.</p>
+              <p class="text-base-500">No viewers yet.</p>
             {/each}
           </div>
         </fieldset>
         <label class="setting-row relative mt-3 cursor-pointer">
+          <span class="glyph mask-[url(iconoir/icons/database.svg)]"></span>
+          <span class="flex-1">Stores</span>
+          <select class="h-7 cursor-pointer appearance-none bg-transparent pe-5 text-end text-base-600 dark:text-base-400 dark:scheme-dark" bind:value={scope}>
+            <option value="none">No access</option>
+            <option value="read">Read all</option>
+            <option value="write">Read, write and create</option>
+            <option value="selected">Selected stores</option>
+          </select>
+          <span class="glyph pointer-events-none absolute end-2 mask-[url(iconoir/icons/nav-arrow-down.svg)]"></span>
+        </label>
+        {#if scope === 'selected'}
+          <div class="-mx-2 max-h-48 overflow-y-auto px-2 ps-8 text-xs">
+            {#each access.stores as store (store.id)}
+              <label class="setting-row relative cursor-pointer">
+                <span class="min-w-0 flex-1 truncate">{store.name}</span>
+                <select class="h-7 cursor-pointer appearance-none bg-transparent pe-5 text-end text-base-600 dark:text-base-400 dark:scheme-dark"
+                  value={granted[store.id] ?? ''} onchange={e => granted[store.id] = e.currentTarget.value}>
+                  <option value="">No access</option>
+                  <option value="read">Read</option>
+                  <option value="write">Read and write</option>
+                </select>
+                <span class="glyph pointer-events-none absolute end-2 mask-[url(iconoir/icons/nav-arrow-down.svg)]"></span>
+              </label>
+            {:else}
+              <p class="px-2 text-base-500">No stores yet.</p>
+            {/each}
+          </div>
+        {/if}
+        <label class="setting-row relative cursor-pointer">
           <span class="glyph mask-[url(iconoir/icons/clock.svg)]"></span>
           <span class="flex-1">Expiration</span>
           <select class="h-7 cursor-pointer appearance-none bg-transparent pe-5 text-end text-base-600 dark:text-base-400 dark:scheme-dark" bind:value={lifetime}>
@@ -336,8 +388,8 @@
     {#if error}<p role="alert" class="mt-3 text-xs">{error}</p>{/if}
     <div class="mt-4 flex justify-end gap-1.5">
       {#if !secret}<button type="button" class="secondary" disabled={busy} onclick={() => dialog.close()}>Cancel</button>{/if}
-      <button class="primary" disabled={busy || (!secret && (!name.trim() || (!target && !assigned.length)))}>
-        {secret ? 'Done' : action === 'Create key' ? 'Create' : action === 'Edit key' || action === 'Rename viewer' ? 'Save' : action}
+      <button class="primary" disabled={busy || (!secret && (!name.trim() || (!target && keys && !assigned.length && !Object.keys(stores).length)))}>
+        {secret ? 'Done' : action.startsWith('Create') ? 'Create' : action === 'Edit key' || action.startsWith('Rename') ? 'Save' : action}
       </button>
     </div>
   </form>

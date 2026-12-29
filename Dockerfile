@@ -19,7 +19,7 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --start-period=5s --timeout=5s CMD ["python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/', timeout=3).close()"]
 
 RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0,source=/uv,target=/bin/uv \
-    uv sync --locked --no-dev --no-cache
+    uv sync --locked --no-dev --no-cache --extra postgres
 USER 10001:10001
 CMD ["oportal"]
 
