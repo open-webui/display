@@ -683,9 +683,17 @@ class PortalRequest(ScreenContent):
     timeout: float = Field(30, gt=0, le=120, strict=True, allow_inf_nan=False)
     trusted: bool = Field(False, strict=True, description="Request native APIs on a dedicated origin. Requires viewer opt-in and an explicit target.")
 
-    stores: Attachments | None = Field(None, description="Shared stores this screen can use as portal.stores.<alias>. "
-                                       "Requires one paired viewer. Use list_stores to find them.",
-                                       examples=[{"shopping": {"id": "Shopping", "access": "write"}}])
+    stores: Attachments | None = Field(
+        None,
+        description=(
+            "Use screen state for screen-specific data. For data shared across screens or needed after replacement, "
+            "call list_stores and reuse a matching store or create one. Attach to one paired viewer at a time. "
+            "In HTML, const s = portal.stores.shopping uses the shopping alias. Read s.data or set "
+            "s.onchange = render for initial load and live updates. With write access, await s.update(patch) "
+            "merges changes. Null removes keys."
+        ),
+        examples=[{"shopping": {"id": "Shopping", "access": "write"}}],
+    )
 
     @model_validator(mode="after")
     def check_layer(self):

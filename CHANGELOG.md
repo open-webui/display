@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.1] - 2026-12-28
+
+### Changed
+
+- Stores hold up to 10 MiB by default, up from 1 MiB. MCP accepts requests of the same size. Set `MAX_STORE_MIB` to change the limit.
+
+### Fixed
+
+- Pairing requests disappear from Admin about 20 seconds after the waiting browser closes, instead of staying for up to five minutes.
+
 ## [0.5.0] - 2026-12-28
 
 ### Added

@@ -271,7 +271,8 @@ def install(app, displays, changed, rename, revoke, unpair):
     def prune():
         now = time.time()
         for key, entry in list(pending.items()):
-            if now - entry.paired_at.timestamp() >= 300:
+            # A waiting browser polls every few seconds. Drop its request once it stops.
+            if now - entry.last_seen.timestamp() >= 20 or now - entry.paired_at.timestamp() >= 300:
                 pending.pop(key)
                 changed()
         for key, until in list(denied.items()):
@@ -294,6 +295,7 @@ def install(app, displays, changed, rename, revoke, unpair):
                 return {"status": "approved", "id": known.id, "name": known.name}
         for item in pending.values():
             if item.credential_hash == hashed:
+                item.last_seen = datetime.now(UTC)
                 return {"status": "pending", "id": item.id, "code": item.code}
         ip = request.client.host if request.client else ""
         if len(pending) >= 128 or len(attempts) >= 256 or sum(a == ip for _, a in attempts) >= 20:
@@ -321,8 +323,10 @@ def install(app, displays, changed, rename, revoke, unpair):
 
     @router.get("/pairings/{id}")
     async def status(id: str, request: Request):
-        prune()
         hashed = credential(request)
+        if id in pending and pending[id].credential_hash == hashed:
+            pending[id].last_seen = datetime.now(UTC)
+        prune()
         if id in devices and devices[id].credential_hash == hashed:
             return {"status": "approved", "id": id, "name": devices[id].name}
         if hashed in denied:
