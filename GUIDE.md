@@ -128,7 +128,8 @@ curl "$PORTAL_URL/stores/Shopping" -H "X-API-Key: $PORTAL_API_KEY"
 - For a large store, read only some top-level keys with `?key=milk&key=bread`, or a `key` array over MCP.
 - To wait for a change, pass the last `rev` as `since`. The request returns the latest data on change or after `timeout` (default 30 seconds, maximum 60). Over HTTP, `rev` is in the `ETag` header without its quotes, along with `X-Updated-At` and `X-Updated-By`. Over MCP, take it from `list_stores` before reading, so no change is missed.
 - To guard an update, pass `rev`. If the store has changed since, Portal returns `409` and writes nothing.
-- A store holds up to 1 MiB, set by `MAX_STORE_MIB`. Larger updates return `413`. Every change rewrites the store and attached screens read it again, so use one store per topic and keep logs and sensor history elsewhere.
+- A store holds up to 10 MiB. Set `MAX_STORE_MIB` to change this. Larger updates return `413`. One update from a screen can be up to 128 KiB.
+- Every change rewrites the store and attached screens read all of it again. Use one store per topic, keep stores that screens use small, and keep logs and sensor history elsewhere.
 
 ### Browse and edit in Admin
 
@@ -531,7 +532,7 @@ PORTAL_DATA=data/
 PORTAL_PERSIST=1
 PORTAL_HISTORY_LIMIT=50
 PORTAL_PROXY_ALLOWED_HOSTS='*'
-MAX_STORE_MIB=1
+MAX_STORE_MIB=10
 MAX_HTML_MB=2
 MAX_PROXY_MB=2
 MAX_UPLOAD_MIB=500

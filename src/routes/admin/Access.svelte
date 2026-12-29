@@ -40,7 +40,7 @@
   function describe(row: ApiKey | Device | Store) {
     if ('viewers' in row) return [
       ...row.viewers.map(id => names.get(id) ?? 'Unavailable'),
-      ...typeof row.stores === 'string' ? ['All stores (' + row.stores + ')'] : Object.entries(row.stores).map(([id, level]) => (storeNames.get(id) ?? 'Unavailable') + ' (' + level + ')')
+      ...typeof row.stores === 'string' ? [row.stores === 'write' ? 'All stores (read, write and create)' : 'All stores (read)'] : Object.entries(row.stores).map(([id, level]) => (storeNames.get(id) ?? 'Unavailable') + ' (' + level + ')')
     ].join(', ') || 'No access';
     return shared ? row.id : 'browser' in row ? row.browser ?? '' : '';
   }

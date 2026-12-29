@@ -18,6 +18,6 @@ elif not DATABASE_URL.startswith(("postgres://", "postgresql://")):
 else:
     DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL.split("://", 1)[1]
 
-MAX_STORE_MIB = int(os.getenv("MAX_STORE_MIB", "1"))
+MAX_STORE_MIB = int(os.getenv("MAX_STORE_MIB", "10"))
 if MAX_STORE_MIB < 1:
     raise RuntimeError("MAX_STORE_MIB must be a positive integer")

@@ -33,6 +33,7 @@ def stdio(url: str, key: str) -> None:
 
 def http_app() -> Starlette:
     from .access import Grant, authenticate as lookup
+    from .env import MAX_STORE_MIB
     from .main import (MAX_HTML_MB, MAX_UPLOAD_MIB, FileInfo, app, extensions, file_path, event_filter,
                        lifespan, capture, media, notifications, save_file)
 
@@ -173,7 +174,7 @@ def http_app() -> Starlette:
 
     http = mcp.http_app(
         path="/mcp", stateless_http=True,
-        max_request_body_size=max(encoded_limit, MAX_HTML_MB * 1_000_000) + 65536,
+        max_request_body_size=max(encoded_limit, MAX_HTML_MB * 1_000_000, MAX_STORE_MIB * 1024 * 1024) + 65536,
     )
     http.add_middleware(OriginIsolation)
     http.mount("/", app)
