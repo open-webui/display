@@ -329,16 +329,16 @@
   {/if}
 </dialog>
 
-<dialog bind:this={confirmDelete} aria-labelledby="delete-item" class="panel" oncancel={e => { if (busy) e.preventDefault(); }}>
-  <h2 id="delete-item" class="mb-2 text-sm font-medium">Delete item?</h2>
+<dialog bind:this={confirmDelete} aria-labelledby="delete-item" class="panel confirm" oncancel={e => { if (busy) e.preventDefault(); }}>
+  <h2 id="delete-item">Delete item?</h2>
   {#if target}
-    <p class="break-words text-base-600 dark:text-base-400">
-      Permanently delete <span class="text-base-900 dark:text-base-100">{target.id}</span> from {store.name}? Attached screens update immediately.
+    <p>
+      Permanently delete “{target.id}” from {store.name}? Attached screens update immediately.
     </p>
     <pre class="mt-2 max-h-40 overflow-auto rounded-xl bg-base-50 p-3 font-mono text-[11px] leading-4 dark:bg-base-950">{format(target.value)}</pre>
   {/if}
   {#if error}<p role="alert" class="mt-3 text-xs">{error}</p>{/if}
-  <div class="mt-4 flex justify-end gap-1.5">
+  <div class="actions">
     <button class="secondary" disabled={busy} onclick={() => confirmDelete.close()}>Cancel</button>
     <button class="primary" disabled={busy} onclick={remove}>Delete</button>
   </div>

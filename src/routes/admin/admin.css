@@ -64,6 +64,15 @@
   .admin .panel {
     @apply m-auto max-h-[calc(100dvh-1.5rem)] w-[26rem] max-w-[calc(100vw-1.5rem)] rounded-3xl bg-white px-4 pt-3 pb-4 md:px-3.5 text-[13px] text-base-900 shadow-xl backdrop:bg-black/45 dark:bg-base-900 dark:text-white dark:backdrop:bg-black/60;
   }
+  /* A short question with two equal buttons, as in Open WebUI. */
+  .admin .confirm {
+    @apply w-[32rem] border border-white p-5 md:px-5 text-sm backdrop:bg-black/60 dark:border-base-900 dark:bg-base-950;
+  }
+  .admin .confirm h2 { @apply mb-2.5 break-words text-sm font-medium text-base-900 dark:text-base-200; }
+  .admin .confirm p { @apply break-words text-sm text-base-600 dark:text-base-500; }
+  .admin .confirm .actions { @apply mt-5 flex gap-1.5; }
+  .admin .confirm .actions > button { @apply min-w-0 flex-1; }
+  .admin .confirm .secondary { @apply bg-base-100 text-base-800 hover:bg-base-100/70 dark:bg-base-850 dark:text-white dark:hover:bg-base-850/60; }
   .admin .popover {
     @apply fixed inset-auto m-0 w-40 rounded-xl bg-white p-1 text-[13px] text-base-800 shadow-[0_3px_20px_rgb(0_0_0/0.13)] dark:bg-base-850 dark:text-white dark:shadow-xl;
   }

@@ -75,7 +75,7 @@ Portal restores each device’s screen and the state agents gave it after a relo
 
 In [Admin](http://localhost:8000/admin), the sidebar lists the **Broadcast** library and each device's own history in collapsible sections. Each section shows the latest 10 screens and anything on display. Choose **Show more** for older ones, or **+** to create a screen there. A device following the broadcast shows that screen as a read-only preview. Publishing a broadcast replaces individual screens and resets state while keeping their histories.
 
-To use one device’s screen everywhere, choose **Show on all devices** or drag it onto **Broadcast**. Confirm to copy it to the Broadcast library and show it, or choose **Save to Broadcast only**. To copy a screen to one device, drag it from any section onto that device’s. State and stores are not copied.
+To use one device’s screen everywhere, choose **Show on all devices** or drag it onto **Broadcast**. Confirm to copy it to the Broadcast library and show it. To copy a screen to one device, drag it from any section onto that device’s. State and stores are not copied.
 
 Every history operation accepts the same optional `device` query parameter or MCP argument. Use the same device when listing, saving, reading, renaming, showing or deleting revisions. Omitting it selects the broadcast library for unrestricted callers or the sole assigned library for a single-device key. Multi-device keys must select a device. Showing a revision restarts its duration with empty state.
 

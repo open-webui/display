@@ -56,6 +56,7 @@
   let dialog = $state<HTMLDialogElement>()!;
   let target = $state<Item>();
   let action = $state('');
+  const removing = $derived(action === 'Delete' || action === 'Revoke');
   let name = $state('');
   let assigned = $state<string[]>([]);
   let scope = $state('none');
@@ -159,7 +160,7 @@
       }
       return;
     }
-    const remove = action === 'Delete' || action === 'Revoke';
+    const remove = removing;
     const expiry = lifetime === 'custom' ? new Date(expiration) : lifetime === 'never' ? null : new Date(Date.now() + Number(lifetime) * 86400000);
     const result = await request(path, remove ? 'DELETE' : target ? 'PATCH' : 'POST', remove ? undefined : {
       name: name.trim(),
@@ -363,14 +364,18 @@
 </div>
 
 <dialog bind:this={dialog} aria-labelledby="access-title" oncancel={e => { if (busy) e.preventDefault(); }}
-  onclose={() => { if (!dialog.open) secret = error = action = ''; }} class="panel">
+  onclose={() => { if (!dialog.open) secret = error = action = ''; }} class={['panel', removing && 'confirm']}>
   <form onsubmit={e => { e.preventDefault(); if (secret) dialog.close(); else void submit(); }}>
-    <div class="mb-2 flex items-center justify-between">
-      <h2 class="text-xs text-base-600 dark:text-base-400" id="access-title">{action}</h2>
-      <button type="button" class="icon" aria-label="Close" disabled={busy} onclick={() => dialog.close()}>
-        <span class="glyph size-4 mask-[url(iconoir/icons/xmark.svg)]"></span>
-      </button>
-    </div>
+    {#if removing}
+      <h2 id="access-title">{action} {keys ? 'key' : shared ? 'store' : 'device'}?</h2>
+    {:else}
+      <div class="mb-2 flex items-center justify-between">
+        <h2 class="text-xs text-base-600 dark:text-base-400" id="access-title">{action}</h2>
+        <button type="button" class="icon" aria-label="Close" disabled={busy} onclick={() => dialog.close()}>
+          <span class="glyph size-4 mask-[url(iconoir/icons/xmark.svg)]"></span>
+        </button>
+      </div>
+    {/if}
     {#if secret}
       <p class="mb-2 text-xs">Copy this key now. It won’t be shown again.</p>
       <div class="flex items-center gap-1">
@@ -380,8 +385,8 @@
           {:else}<span class="glyph mask-[url(iconoir/icons/copy.svg)]"></span>{/if}
         </button>
       </div>
-    {:else if action === 'Delete' || action === 'Revoke'}
-      <p class="break-words">{action} <strong class="font-medium">{name}</strong>? {keys ? 'Agents using this key will lose access immediately.' : shared ? 'This permanently deletes every document in this store. Screens and agents using it will lose access immediately.' : 'This will disconnect the device and permanently delete its screens and data.'}</p>
+    {:else if removing}
+      <p>{action} “{name}”? {keys ? 'Agents using this key will lose access immediately.' : shared ? 'This permanently deletes every document in this store. Screens and agents using it will lose access immediately.' : 'This will disconnect the device and permanently delete its screens and data.'}</p>
     {:else if action.endsWith(' key') && !keys}
       <p class="break-words">{#if action === 'Add key'}Create a key for <strong class="font-medium">{name}</strong>? A board or script with it can read and change this device’s state, and nothing else.
         {:else if action === 'New key'}Create a new key for <strong class="font-medium">{name}</strong>? The current key stops working, so you’ll need to update the board or script.
@@ -456,7 +461,7 @@
       {/if}
     {/if}
     {#if error}<p role="alert" class="mt-3 text-xs">{error}</p>{/if}
-    <div class="mt-4 flex justify-end gap-1.5">
+    <div class={removing ? 'actions' : 'mt-4 flex justify-end gap-1.5'}>
       {#if !secret}<button type="button" class="secondary" disabled={busy} onclick={() => dialog.close()}>Cancel</button>{/if}
       <button class="primary" disabled={busy || (!secret && (!name.trim() || (!target && keys && !assigned.length && !Object.keys(stores).length)))}>
         {secret ? 'Done' : action.startsWith('Create') || action === 'New link' || (!keys && (action === 'New key' || action === 'Add key')) ? 'Create' : action === 'Edit key' || action.startsWith('Rename') ? 'Save' : action}

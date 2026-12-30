@@ -26,8 +26,7 @@
 </script>
 
 <section aria-labelledby={'section-' + id}
-  class={['mb-2 rounded-xl transition-colors', drop && 'outline-1 -outline-offset-1 outline-dashed outline-base-400 dark:outline-base-600',
-    drop && over && 'bg-black/[.045] dark:bg-white/[.06]']}
+  class="relative mb-2"
   ondragover={e => {
     if (!drop) return;
     e.preventDefault();
@@ -41,6 +40,9 @@
     e.preventDefault();
     drop();
   }}>
+  {#if drop && over}
+    <div class="pointer-events-none absolute inset-0 z-10 bg-black/[.02] ring-1 ring-black/10 ring-inset dark:bg-white/[.02] dark:ring-white/10"></div>
+  {/if}
   <div class="flex h-7 items-center gap-1 ps-3 pe-1 md:ps-2">
     <h2 class="flex h-full min-w-0 flex-1">
       <button id={'section-' + id} aria-expanded={open} aria-controls={'screens-' + id} onclick={toggle}

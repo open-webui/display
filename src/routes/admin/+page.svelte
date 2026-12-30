@@ -99,6 +99,7 @@
   let confirmShare = $state<HTMLDialogElement>()!;
   // A screen on its way to another library. Keeps the copy's ID, so a retry never saves it twice.
   let sharing = $state<{ screen: Screen; to: { id: string; name: string }; content: string; duration: number | null; saved?: number; error?: string }>();
+  let dragChip = $state<HTMLDivElement>()!;
   let dragging = $state<Screen>();
   let trigger: HTMLButtonElement;
   let deleting = $state(false);
@@ -346,7 +347,7 @@
     publishing = false;
   }
 
-  async function saveShared(publish: boolean) {
+  async function saveShared() {
     if (!sharing || publishing) return;
     publishing = true;
     sharing.error = undefined;
@@ -361,10 +362,8 @@
         if (!response.ok) throw Error(response.status === 409 ? `No room in ${to.name} for another screen.` : `Could not save to ${to.name}. Try again.`);
         sharing.saved = (await response.json()).id as number;
       }
-      if (publish) {
-        const response = await fetch('/portal/history/' + sharing.saved + scopeOf(to.id), { method: 'POST', headers });
-        if (!response.ok) throw Error(`Saved to ${to.name}, but could not show it. Try again.`);
-      }
+      const shown = await fetch('/portal/history/' + sharing.saved + scopeOf(to.id), { method: 'POST', headers });
+      if (!shown.ok) throw Error(`Saved to ${to.name}, but could not show it. Try again.`);
       const id = sharing.saved;
       confirmShare.close();
       query = '';
@@ -539,11 +538,14 @@
                       if (!e.dataTransfer) return;
                       e.dataTransfer.effectAllowed = 'copy';
                       e.dataTransfer.setData('text/plain', name(item));
+                      dragChip.lastElementChild!.textContent = name(item);
+                      e.dataTransfer.setDragImage(dragChip, -10, -10);
                       // Changing the list during dragstart can cancel the drag.
                       setTimeout(() => dragging = item);
                     }}
                     ondragend={() => setTimeout(() => dragging = undefined)}
-                    class="group flex items-center rounded-xl hover:bg-base-100 has-aria-current:bg-black/[.035] dark:hover:bg-base-900 dark:has-aria-current:bg-white/[.045]">
+                    class={['group flex items-center rounded-xl hover:bg-base-100 has-aria-current:bg-black/[.035] dark:hover:bg-base-900 dark:has-aria-current:bg-white/[.045]',
+                      dragging && !item.inherited && rowKey(item) === rowKey(dragging) && 'opacity-50']}>
                     <button class="flex min-h-7.5 min-w-0 flex-1 items-center gap-2 rounded-xl py-1 ps-3 pe-2 text-left md:ps-2"
                       title={name(item) + ' · ' + new Date(item.created_at).toLocaleString()} aria-current={!page && item.device === device && item.id === screen?.id ? 'true' : undefined}
                       onclick={() => selectScreen(item)}>
@@ -608,6 +610,13 @@
       ></div>
     </aside>
 
+    <!-- Follows the pointer while a screen is dragged. It must be rendered, so it waits off screen. -->
+    <div bind:this={dragChip} aria-hidden="true"
+      class="pointer-events-none fixed top-0 -left-96 flex w-fit max-w-40 items-center gap-1.5 rounded-lg bg-white/95 px-2.5 py-1.5 text-xs text-base-600 shadow-sm ring-1 ring-black/5 dark:bg-base-850/95 dark:text-base-300 dark:ring-white/10">
+      <span class="glyph mask-[url(iconoir/icons/app-window.svg)]"></span>
+      <span class="min-w-0 truncate"></span>
+    </div>
+
     <div bind:this={menu} popover="auto" role="menu" aria-label="Screen options"
       class="popover w-44">
       {#if target}
@@ -647,35 +656,32 @@
     {/if}
 
     <dialog bind:this={confirmDelete} aria-labelledby="delete-title" onclose={() => trigger?.focus()}
-      class="panel">
-      <h2 id="delete-title" class="mb-2 text-sm font-medium">Delete screen?</h2>
+      class="panel confirm">
+      <h2 id="delete-title">Delete screen?</h2>
       {#if target}
-        <p class="break-words text-base-600 dark:text-base-400">
-          Permanently delete <span class="text-base-900 dark:text-base-100">{name(target)}</span> from {new Date(target.created_at).toLocaleString()}?
+        <p>
+          Permanently delete “{name(target)}” from {new Date(target.created_at).toLocaleString()}?
           {target.live ? 'It will stay on display until replaced, cleared or restarted.' : ''}
         </p>
       {/if}
-      <div class="mt-4 flex justify-end gap-1.5">
+      <div class="actions">
         <button class="secondary" disabled={deleting} onclick={() => confirmDelete.close()}>Cancel</button>
         <button class="primary" disabled={deleting} onclick={remove}>Delete</button>
       </div>
     </dialog>
 
-    <dialog bind:this={confirmShare} aria-labelledby="share-title" class="panel"
+    <dialog bind:this={confirmShare} aria-labelledby="share-title" class="panel confirm"
       oncancel={event => { if (publishing) event.preventDefault(); }} onclose={() => sharing = undefined}>
       {#if sharing}
-        <h2 id="share-title" class="mb-2 break-words text-sm font-medium">Show on {sharing.to.id ? sharing.to.name : 'all devices'}?</h2>
-        <p class="break-words text-base-600 dark:text-base-400">
-          <span class="text-base-900 dark:text-base-100">{name(sharing.screen)}</span> will be copied to {sharing.to.name} and replace what {sharing.to.id ? 'it is showing. Its' : 'every screen is showing, including offline ones. Their'} saved screens are kept.
+        <h2 id="share-title">Show on {sharing.to.id ? sharing.to.name : 'all devices'}?</h2>
+        <p>
+          This copies “{name(sharing.screen)}” to {sharing.to.name} and replaces what {sharing.to.id ? 'it is' : 'every screen is'} showing.
+          {#if /\bportal\b[\s\S]*\bstores\b/.test(sharing.content)}It uses shared stores, which won’t be attached.{/if}
         </p>
-        {#if /\bportal\b[\s\S]*\bstores\b/.test(sharing.content)}
-          <p class="mt-2 text-base-900 dark:text-base-100">This screen appears to use shared stores. {sharing.to.id ? 'They won’t be attached to the copy' : 'Broadcasts can’t'}, so parts of it may not work.</p>
-        {/if}
-        {#if sharing.error}<p class="mt-2" role="alert">{sharing.error}</p>{/if}
-        <div class="mt-4 flex flex-wrap justify-end gap-1.5">
+        {#if sharing.error}<p class="mt-2.5" role="alert">{sharing.error}</p>{/if}
+        <div class="actions">
           <button class="secondary" disabled={publishing} onclick={() => confirmShare.close()}>Cancel</button>
-          <button class="secondary max-w-full truncate" disabled={publishing} onclick={() => saveShared(false)}>Save to {sharing.to.name} only</button>
-          <button class="primary max-w-full truncate" disabled={publishing} onclick={() => saveShared(true)}>Show on {sharing.to.id ? sharing.to.name : 'all devices'}</button>
+          <button class="primary" disabled={publishing} onclick={saveShared}>Show</button>
         </div>
       {/if}
     </dialog>
@@ -714,19 +720,17 @@
               <button class="icon tip below end" aria-label="Edit HTML" onclick={() => editing = screen}>
                 <span class="glyph size-4 mask-[url(iconoir/icons/code.svg)]"></span>
               </button>
+              {#if screen.device}
+                <button class="icon tip below end" aria-label="Show on all devices" onclick={() => share(screen)} disabled={publishing || !available}>
+                  <span class="glyph size-4 mask-[url(iconoir/icons/multi-window.svg)]"></span>
+                </button>
+              {/if}
             {/if}
             {#if !isLive(screen)}
               <button class="toolbar-action"
                 onclick={() => show(screen)} disabled={!ready || publishing || !available}>
                 <span aria-hidden="true" class="glyph size-3 mask-[url(iconoir/icons/chromecast.svg)]"></span>
                 {showLabel(screen)}
-              </button>
-            {/if}
-            {#if screen.device && !screen.inherited}
-              <button class="toolbar-action" aria-label="Show on all devices" title="Show on all devices"
-                onclick={() => share(screen)} disabled={publishing || !available}>
-                <span aria-hidden="true" class="glyph size-3 mask-[url(iconoir/icons/multi-window.svg)]"></span>
-                <span class="hidden sm:inline">Show on all devices</span>
               </button>
             {/if}
           {/if}
