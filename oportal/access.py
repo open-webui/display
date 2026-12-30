@@ -18,6 +18,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, f
 from .env import DATA_DIR
 from .models.stores import Permission, Stores
 from .utils import no_store
+from .viewer import DEVICES
 
 ROOT = DATA_DIR / "access"
 REQUIRED = os.getenv("PORTAL_REQUIRE_APPROVAL", "true").lower() not in {"0", "false", "off", "no"}
@@ -43,7 +44,7 @@ class Label(BaseModel, extra="forbid", str_strip_whitespace=True):
     name: Name
 
 
-class ViewerRename(Label):
+class DeviceRename(Label):
     action: Literal["rename"]
 
 
@@ -53,7 +54,7 @@ class PairRequest(BaseModel, extra="forbid"):
 
 
 class Approval(Label):
-    id: str
+    id: str | None = Field(None, description="Pairing request to approve. Omit to add a device that uses a key.")
 
 
 class ImageSettings(BaseModel, extra="forbid"):
@@ -92,13 +93,24 @@ class CastDevice(BaseModel):
 
 class Device(Label):
     id: str
-    credential_hash: str
+    credential_hash: str = ""
     browser: str
     paired_at: AwareDatetime
     last_seen: AwareDatetime
     # Image screens have a link instead of a browser. credential_hash is then the hash of the link's secret.
     image: ImageSettings | None = None
     cast: CastDevice | None = None
+    # Lets a board or script read and change this device's state, and nothing else.
+    key_hash: str | None = None
+
+    @property
+    def screen(self) -> bool:
+        """Only a paired browser or an image link can show content."""
+        return bool(self.credential_hash)
+
+    def public(self):
+        return {**self.model_dump(mode="json", exclude={"credential_hash", "key_hash"}),
+                "screen": self.screen, "key": self.key_hash is not None}
 
 
 class Pending(Device):
@@ -112,18 +124,18 @@ StoreAccess = Permission | dict[str, Permission]
 
 
 class KeySettings(Label):
-    viewers: set[str] = Field(default_factory=set)
+    devices: set[str] = Field(default_factory=set, validation_alias=DEVICES)
     stores: StoreAccess = Field(default_factory=dict)
     expires_at: AwareDatetime | None = None
 
 
 class KeyEdit(BaseModel, extra="forbid", str_strip_whitespace=True):
     name: Name | None = None
-    viewers: set[str] | None = None
+    devices: set[str] | None = Field(None, validation_alias=DEVICES)
     stores: StoreAccess | None = None
     expires_at: AwareDatetime | None = None
 
-    @field_validator("name", "viewers", "stores")
+    @field_validator("name", "devices", "stores")
     @classmethod
     def reject_null(cls, value):
         if value is None:
@@ -143,15 +155,18 @@ class Key(KeySettings):
 
 class Grant(BaseModel):
     model_config = ConfigDict(frozen=True)
-    role: Literal["agent", "admin", "scoped"]
+    role: Literal["agent", "admin", "scoped", "device"]
     id: str | None = None
-    viewers: frozenset[str] | None = None
+    devices: frozenset[str] | None = None
     version: int = 0
+    key_hash: str | None = None
 
-    def allows(self, viewer: str):
-        return self.viewers is None or viewer in self.viewers
+    def allows(self, device: str):
+        return self.devices is None or device in self.devices
 
     def valid(self):
+        if self.role == "device":
+            return any(d.key_hash == self.key_hash for d in devices.values() if d.id in self.devices)
         if self.id is None:
             return True
         key = keys.get(self.id)
@@ -228,7 +243,7 @@ def authenticate(secret: str) -> Grant | None:
     hashed = digest(secret)
     for key in keys.values():
         if secrets.compare_digest(hashed, key.hash) and not expired(key):
-            return Grant(role="scoped", id=key.id, viewers=frozenset(key.viewers), version=key.version)
+            return Grant(role="scoped", id=key.id, devices=frozenset(key.devices), version=key.version)
 
 
 async def verify_api_key(api_key: str | None = Security(header)) -> Grant:
@@ -239,6 +254,35 @@ async def verify_api_key(api_key: str | None = Security(header)) -> Grant:
 
 
 Caller = Annotated[Grant, Depends(verify_api_key)]
+
+
+async def verify_state_key(api_key: str | None = Security(header)) -> Grant:
+    """Also accept a device's own key. Every other route and MCP rejects those."""
+    if REQUIRED and api_key:
+        hashed = digest(api_key)
+        for item in devices.values():
+            if item.key_hash and secrets.compare_digest(item.key_hash, hashed):
+                return Grant(role="device", devices=frozenset({item.id}), key_hash=hashed)
+    return await verify_api_key(api_key)
+
+
+StateCaller = Annotated[Grant, Depends(verify_state_key)]
+
+
+def has_screen(viewer: str | None) -> bool:
+    item = devices.get(viewer) if REQUIRED and viewer else None
+    return item is None or item.screen
+
+
+def seen(viewer: str) -> bool:
+    """Record that a device checked in. Returns whether Admin should hear about it."""
+    item, now = devices[viewer], datetime.now(UTC)
+    # Boards can poll every second or two. Once a minute is enough for the disk.
+    stale = item.last_seen == item.paired_at or (now - item.last_seen).total_seconds() >= 60
+    if stale:
+        item.last_seen = now
+        write("viewers.json", devices)
+    return stale
 
 
 async def verify_admin(grant: Caller):
@@ -268,7 +312,7 @@ def device(request: Request) -> Device | None:
         return None
     if item := paired(credential(request)):
         return item
-    raise HTTPException(401, "Viewer approval required")
+    raise HTTPException(401, "Device approval required")
 
 
 def browser(agent: str):
@@ -284,28 +328,28 @@ def browser(agent: str):
 
 def online(display) -> bool:
     """Whether the screen is in front of someone. Drawing a picture is not enough for a Cast device."""
-    record = devices.get(display.viewer)
-    return display.viewer in casting if record and record.cast else bool(display.client)
+    record = devices.get(display.device)
+    return display.device in casting if record and record.cast else bool(display.client)
 
 
 def snapshot(displays):
     return {
         "required": REQUIRED,
-        "pending": [p.model_dump(mode="json", exclude={"credential_hash", "last_seen"}) for p in pending.values()],
-        "paired": [dict(d.model_dump(mode="json", exclude={"credential_hash"}),
+        "pending": [p.model_dump(mode="json", exclude={"credential_hash", "key_hash", "last_seen"}) for p in pending.values()],
+        "paired": [dict(d.public(),
                         online=d.id in displays and online(displays[d.id])) for d in devices.values()] if REQUIRED else [],
         "keys": [k.public() for k in keys.values()],
     }
 
 
 def reserved_name(name):
-    return name.casefold() in {"all screens", "all viewers"} or re.fullmatch(r"[a-fA-F0-9]{16}|[a-fA-F0-9]{24}", name)
+    return name.casefold() in {"all screens", "all devices", "all viewers"} or re.fullmatch(r"[a-fA-F0-9]{16}|[a-fA-F0-9]{24}", name)
 
 
 def validate_name(name, viewer_id):
     if (reserved_name(name)
             or any(d.name.casefold() == name.casefold() and d.id != viewer_id for d in devices.values())):
-        raise HTTPException(409, "Choose a different viewer name")
+        raise HTTPException(409, "Choose a different device name")
 
 
 def rename_device(device: Device, name: str) -> Device:
@@ -358,7 +402,7 @@ def install(app, displays, changed, rename, revoke, unpair):
         name = displays[viewer_id].selection.name if restore else body.name.strip()
         if (not name or reserved_name(name)
                 or any(v.name.casefold() == name.casefold() for v in [*devices.values(), *pending.values()])):
-            name = f"Viewer {viewer_id[:6]}"
+            name = f"Device {viewer_id[:6]}"
         token = secrets.token_urlsafe(32)
         code = f"{secrets.randbelow(1000000):06}"
         while any(p.code == code for p in pending.values()):
@@ -386,16 +430,53 @@ def install(app, displays, changed, rename, revoke, unpair):
             raise HTTPException(404, "Pairing unavailable")
         return {"status": "pending", "id": id, "code": pending[id].code}
 
-    @admin.get("/viewers")
-    async def list_viewers():
+    def new_key(record: Device) -> str:
+        """Give a device a new key. The old one stops working."""
+        token = "od_" + secrets.token_urlsafe(32)
+        record = record.model_copy(update={"key_hash": digest(token)})
+        write("viewers.json", {**devices, record.id: record})
+        devices[record.id] = record
+        rename(record)
+        return token
+
+    def known(id: str) -> Device:
+        if not REQUIRED or id not in devices:
+            raise HTTPException(404, "Device unavailable")
+        return devices[id]
+
+    @admin.post("/devices/{id}/key")
+    async def replace_key(id: str):
+        return {"key": new_key(known(id))}
+
+    @admin.delete("/devices/{id}/key")
+    async def remove_key(id: str):
+        record = known(id)
+        if not record.screen:
+            raise HTTPException(409, "This device only has a key. Delete the device instead")
+        record = record.model_copy(update={"key_hash": None})
+        write("viewers.json", {**devices, id: record})
+        devices[id] = record
+        changed()
+        return {"ok": True}
+
+    @admin.get("/devices")
+    async def list_devices():
         prune()
         data = snapshot(displays)
         del data["keys"]
         return data
 
-    @admin.post("/viewers")
+    @admin.post("/devices")
     async def approve(body: Approval):
         prune()
+        if body.id is None:
+            if not REQUIRED:
+                raise HTTPException(409, "Device keys need device approval turned on")
+            viewer = secrets.token_hex(12)
+            validate_name(body.name, viewer)
+            now = datetime.now(UTC)
+            token = new_key(Device(id=viewer, name=body.name, browser="Device key", paired_at=now, last_seen=now))
+            return {"id": viewer, "name": body.name, "key": token}
         item = pending.get(body.id)
         if not item or not REQUIRED:
             raise HTTPException(404, "Pairing request expired")
@@ -409,10 +490,10 @@ def install(app, displays, changed, rename, revoke, unpair):
         rename(record)
         return {"id": item.id, "name": body.name}
 
-    @admin.patch("/viewers/{id}")
-    async def update_viewer(id: str, body: Label):
+    @admin.patch("/devices/{id}")
+    async def update_device(id: str, body: Label):
         if not REQUIRED or id not in devices:
-            raise HTTPException(404, "Viewer unavailable")
+            raise HTTPException(404, "Device unavailable")
         rename(rename_device(devices[id], body.name))
         return {"ok": True}
 
@@ -425,15 +506,15 @@ def install(app, displays, changed, rename, revoke, unpair):
         changed()
         return {"ok": True}
 
-    @admin.delete("/viewers/{id}")
-    async def remove_viewer(id: str):
+    @admin.delete("/devices/{id}")
+    async def remove_device(id: str):
         if id in pending:  # Older clients deny pairing requests through this route.
             return await deny_pairing(id)
         if not REQUIRED or id not in devices:
-            raise HTTPException(404, "Viewer unavailable")
+            raise HTTPException(404, "Device unavailable")
         for key in list(keys.values()):
-            if id in key.viewers:
-                save_key(key.model_copy(update={"viewers": key.viewers - {id}}))
+            if id in key.devices:
+                save_key(key.model_copy(update={"devices": key.devices - {id}}))
         # Keep the pairing available for retry if deleting its library fails.
         unpair(id)
         write("viewers.json", {k: v for k, v in devices.items() if k != id})
@@ -446,8 +527,8 @@ def install(app, displays, changed, rename, revoke, unpair):
         previous = keys.get(key.id)
         key.version = secrets.randbits(128)
         eligible = devices if REQUIRED else displays
-        if any(v not in eligible or len(v) != 24 for v in key.viewers):
-            raise HTTPException(422, "Select known, persistent viewers")
+        if any(v not in eligible or len(v) != 24 for v in key.devices):
+            raise HTTPException(422, "Select known, persistent devices")
         # A key may still name stores from a previously configured database.
         known = {*Stores.records, *(previous.stores if previous and isinstance(previous.stores, dict) else ())}
         if isinstance(key.stores, dict) and key.stores.keys() - known:
@@ -455,7 +536,7 @@ def install(app, displays, changed, rename, revoke, unpair):
         write("keys.json", {**keys, key.id: key})
         keys[key.id] = key
         if previous:
-            revoke(key.id, previous.viewers - key.viewers)
+            revoke(key.id, previous.devices - key.devices)
         changed()
 
     @admin.get("/keys")
@@ -464,8 +545,8 @@ def install(app, displays, changed, rename, revoke, unpair):
 
     @admin.post("/keys", status_code=201)
     async def create_key(body: KeySettings):
-        if not body.viewers and not body.stores:
-            raise HTTPException(422, "Select at least one viewer or store")
+        if not body.devices and not body.stores:
+            raise HTTPException(422, "Select at least one device or store")
         token = "op_" + secrets.token_urlsafe(32)
         key = Key(**body.model_dump(), id=secrets.token_hex(12), hash=digest(token), created_at=datetime.now(UTC))
         if expired(key):
@@ -489,7 +570,7 @@ def install(app, displays, changed, rename, revoke, unpair):
             raise HTTPException(404, "Key unavailable")
         write("keys.json", {k: v for k, v in keys.items() if k != id})
         key = keys.pop(id)
-        revoke(id, key.viewers)
+        revoke(id, key.devices)
         changed()
         return {"ok": True}
 

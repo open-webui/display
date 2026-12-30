@@ -2,7 +2,7 @@
 
 Show arrivals, moving trains and the city around a station.
 
-[Set up Portal](../README.md#run-an-example) and replace the viewer names below.
+[Set up Portal](../README.md#run-an-example) and replace the device names below.
 
 ```sh
 python examples/transit-board/agent.py Kitchen

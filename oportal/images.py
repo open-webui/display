@@ -188,13 +188,13 @@ class Screens:
         async def search():
             self.found = {item.id: item for item in await cast.discover()}
             used = {d.cast.id: d.id for d in access.devices.values() if d.cast}
-            return [{"id": item.id, "name": item.name, "model": item.model, "viewer": used.get(item.id)}
+            return [{"id": item.id, "name": item.name, "model": item.model, "device": used.get(item.id)}
                     for item in self.found.values()]
 
         @admin.post("/screens", status_code=201)
         async def create(body: NewScreen, request: Request):
             if not access.REQUIRED:
-                raise HTTPException(409, "Image screens need viewer approval turned on")
+                raise HTTPException(409, "Image screens need device approval turned on")
             if not self.renderer.available:
                 raise HTTPException(501, MISSING)
             target = None
@@ -203,7 +203,7 @@ class Screens:
                 if not target:
                     raise HTTPException(404, "Device unavailable. Search again")
                 if any(d.cast and d.cast.id == target.id for d in access.devices.values()):
-                    raise HTTPException(409, "This device is already a viewer")
+                    raise HTTPException(409, "This device is already added")
             viewer = secrets.token_hex(12)
             access.validate_name(body.name, viewer)
             now = datetime.now(UTC)
@@ -219,7 +219,7 @@ class Screens:
             try:
                 await self.show(device, request.scope["server"])
             except HTTPException as exc:
-                # Keep the viewer. "Show Portal" tries again.
+                # Keep the device. "Show Portal" tries again.
                 return {**result, "error": exc.detail}
             return result
 

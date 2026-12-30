@@ -1,8 +1,8 @@
 <script module lang="ts">
   type Item = { id: string; name: string };
-  type Device = Item & { browser?: string; online: boolean; last_seen?: string; image?: object | null; cast?: { name: string } | null };
+  type Device = Item & { browser?: string; online: boolean; last_seen?: string; paired_at?: string; image?: object | null; screen?: boolean; key?: boolean; cast?: { name: string } | null };
   type Level = 'read' | 'write';
-  type ApiKey = Item & { created_at: string; viewers: string[]; stores: Level | Record<string, Level>; expires_at: string | null };
+  type ApiKey = Item & { created_at: string; devices: string[]; stores: Level | Record<string, Level>; expires_at: string | null };
   type Store = Item & { created_at: string };
   export type Access = {
     required: boolean;
@@ -23,14 +23,14 @@
 
 <script lang="ts">
   import { tick } from 'svelte';
-  import AddScreen from './AddScreen.svelte';
+  import AddDevice from './AddDevice.svelte';
 
-  let { page, access, viewers, apiKey, view }: {
-    page: 'Viewers' | 'API Keys' | 'Stores'; access: Access; viewers: Device[];
+  let { page, access, devices: connected, apiKey, view }: {
+    page: 'Devices' | 'API Keys' | 'Stores'; access: Access; devices: Device[];
     apiKey: string; view: (id: string) => void;
   } = $props();
 
-  const devices = $derived(access.required ? access.paired : viewers.filter(v => v.id.length === 24));
+  const devices = $derived(access.required ? access.paired : connected.filter(v => v.id.length === 24));
   const keys = $derived(page === 'API Keys');
   const shared = $derived(page === 'Stores');
   const storeNames = $derived(new Map(access.stores.map(s => [s.id, s.name])));
@@ -39,8 +39,8 @@
   const query = $derived(search.trim().toLowerCase());
   const rows = $derived<(ApiKey | Device | Store)[]>(keys ? access.keys : shared ? access.stores : devices);
   function describe(row: ApiKey | Device | Store) {
-    if ('viewers' in row) return [
-      ...row.viewers.map(id => names.get(id) ?? 'Unavailable'),
+    if ('devices' in row) return [
+      ...row.devices.map(id => names.get(id) ?? 'Unavailable'),
       ...typeof row.stores === 'string' ? [row.stores === 'write' ? 'All stores (read, write and create)' : 'All stores (read)'] : Object.entries(row.stores).map(([id, level]) => (storeNames.get(id) ?? 'Unavailable') + ' (' + level + ')')
     ].join(', ') || 'No access';
     return shared ? row.id : 'browser' in row ? row.browser ?? '' : '';
@@ -52,7 +52,7 @@
   let error = $state('');
   let notice = $state('');
   let menu: HTMLDivElement;
-  let adding = $state<AddScreen>()!;
+  let adding = $state<AddDevice>()!;
   let dialog = $state<HTMLDialogElement>()!;
   let target = $state<Item>();
   let action = $state('');
@@ -106,6 +106,7 @@
     menu.querySelector('button')?.focus();
   }
 
+  const device = $derived(!keys && !shared ? access.paired.find(d => d.id === target?.id) : undefined);
   const picture = $derived(access.paired.find(d => d.id === target?.id && d.image));
 
   async function reopen() {
@@ -125,7 +126,7 @@
     target = item;
     name = item?.name ?? '';
     const key = access.keys.find(k => k.id === item?.id);
-    assigned = key?.viewers.slice() ?? [];
+    assigned = key?.devices.slice() ?? [];
     granted = typeof key?.stores === 'object' ? { ...key.stores } : {};
     scope = typeof key?.stores === 'string' ? key.stores : Object.keys(granted).length ? 'selected' : 'none';
     expiration = '';
@@ -140,7 +141,7 @@
 
   async function submit() {
     if (busy) return;
-    const path = shared && !target ? 'stores' : 'admin/' + (keys ? 'keys' : shared ? 'stores' : 'viewers') + (target ? '/' + target.id : '');
+    const path = shared && !target ? 'stores' : 'admin/' + (keys ? 'keys' : shared ? 'stores' : 'devices') + (target ? '/' + target.id : '');
     if (action === 'New link' && target) {
       const result = await request('admin/screens/' + target.id + '/link', 'POST');
       if (result) {
@@ -149,11 +150,20 @@
       }
       return;
     }
+    if (action.endsWith(' key') && !keys && target) {
+      const removing = action === 'Remove key';
+      const result = await request('admin/devices/' + target.id + '/key', removing ? 'DELETE' : 'POST');
+      if (result) {
+        dialog.close();
+        if (!removing) adding.showKey(name, result.key);
+      }
+      return;
+    }
     const remove = action === 'Delete' || action === 'Revoke';
     const expiry = lifetime === 'custom' ? new Date(expiration) : lifetime === 'never' ? null : new Date(Date.now() + Number(lifetime) * 86400000);
     const result = await request(path, remove ? 'DELETE' : target ? 'PATCH' : 'POST', remove ? undefined : {
       name: name.trim(),
-      ...(keys && { viewers: assigned, stores, expires_at: expiry?.toISOString() ?? null })
+      ...(keys && { devices: assigned, stores, expires_at: expiry?.toISOString() ?? null })
     });
     if (result?.key) {
       secret = result.key;
@@ -185,19 +195,19 @@
       </button>
     {:else if access.required}
       <button class="toolbar-action" onclick={() => adding.open()}>
-        <span aria-hidden="true" class="glyph size-3 mask-[url(iconoir/icons/plus.svg)]"></span>Add screen
+        <span aria-hidden="true" class="glyph size-3 mask-[url(iconoir/icons/plus.svg)]"></span>Add device
       </button>
     {/if}
   </div>
   {#if notice}<p role="status" class="my-2 text-xs md:mx-2">{notice}</p>{/if}
   {#if error && !dialog?.open}<p role="alert" class="my-2 text-xs md:mx-2">{error}</p>{/if}
-  {#if page === 'Viewers' && access.pending.length}
+  {#if page === 'Devices' && access.pending.length}
     <section aria-labelledby="requests-heading" class="mb-4 px-2">
       <h2 id="requests-heading" class="py-1.5 text-xs uppercase text-base-900 dark:text-base-100">Pairing requests</h2>
       {#each access.pending as item (item.id)}
         <form class="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 py-2 @lg:grid-cols-[1fr_auto_auto]" onsubmit={e => {
           e.preventDefault();
-          void request('admin/viewers', 'POST', { id: item.id, name: (drafts[item.id] ?? item.name).trim() });
+          void request('admin/devices', 'POST', { id: item.id, name: (drafts[item.id] ?? item.name).trim() });
         }}>
           <div class="flex min-w-0 items-center gap-2">
             <span class="grid size-6 shrink-0 place-items-center rounded-full bg-base-100/60 dark:bg-base-850">
@@ -205,8 +215,8 @@
             </span>
             <div class="min-w-0 flex-1">
               <label class="group -ms-1 flex h-6 w-fit max-w-full cursor-text items-center gap-1 rounded-md px-1 transition-colors hover:bg-base-50 focus-within:bg-base-50 dark:hover:bg-base-850 dark:focus-within:bg-base-850">
-                <input class="min-w-0 truncate bg-transparent text-xs text-base-900 outline-hidden [field-sizing:content] dark:text-white" aria-label="Viewer name"
-                  required maxlength="64" placeholder="Viewer name" autocomplete="off" onfocus={e => e.currentTarget.select()}
+                <input class="min-w-0 truncate bg-transparent text-xs text-base-900 outline-hidden [field-sizing:content] dark:text-white" aria-label="Device name"
+                  required maxlength="64" placeholder="Device name" autocomplete="off" onfocus={e => e.currentTarget.select()}
                   value={drafts[item.id] ?? item.name} oninput={e => drafts[item.id] = e.currentTarget.value} />
                 <span class="glyph size-3 text-base-500 mask-[url(iconoir/icons/edit-pencil.svg)] group-focus-within:hidden"></span>
               </label>
@@ -229,7 +239,7 @@
       <thead class="text-start text-base-800 uppercase dark:text-base-200">
         <tr>
           <th scope="col">Name</th>
-          <th scope="col" class="hidden @lg:table-cell">{keys ? 'Access' : shared ? 'ID' : 'Browser'}</th>
+          <th scope="col" class="hidden @lg:table-cell">{keys ? 'Access' : shared ? 'ID' : 'Type'}</th>
           <th scope="col" class="hidden @2xl:table-cell">{keys || shared ? 'Created' : 'Last seen'}</th>
           <th scope="col" class="w-26 @lg:w-32">{keys ? 'Expires' : shared ? 'API keys' : 'Status'}</th>
           <th scope="col" class="w-9 pointer-coarse:w-12"><span class="sr-only">Actions</span></th>
@@ -245,7 +255,7 @@
                 <span class="grid size-6 shrink-0 place-items-center rounded-full bg-base-100/60 dark:bg-base-850">
                   {#if keys}<span class="glyph mask-[url(iconoir/icons/key.svg)]"></span>
                   {:else if shared}<span class="glyph mask-[url(iconoir/icons/database.svg)]"></span>
-                  {:else}<span class="glyph mask-[url(iconoir/icons/web-window.svg)]"></span>{/if}
+                  {:else}<span class={['glyph', 'screen' in row && row.screen === false ? 'mask-[url(iconoir/icons/cpu.svg)]' : 'mask-[url(iconoir/icons/web-window.svg)]']}></span>{/if}
                 </span>
                 <span class="min-w-0">
                   <span class="block truncate text-base-900 dark:text-white" title={row.name}>{row.name}</span>
@@ -254,7 +264,7 @@
               </button>
             </td>
             <td class="hidden truncate @lg:table-cell" title={details}>{details || '—'}</td>
-            {#if 'viewers' in row}
+            {#if 'devices' in row}
               <td class="hidden truncate @2xl:table-cell">{stamp(row.created_at)}</td>
               <td>{row.expires_at ? (+new Date(row.expires_at) <= now ? 'Expired' : stamp(row.expires_at)) : 'Never'}</td>
             {:else if 'created_at' in row}
@@ -262,15 +272,23 @@
               <td>{access.keys.filter(k => typeof k.stores === 'string' || row.id in k.stores).length || 'None'}</td>
             {:else}
               <td class="hidden truncate @2xl:table-cell">
-                {#if row.online}Now
+                {#if row.online && row.screen !== false}Now
+                {:else if row.screen === false && row.last_seen === row.paired_at}Never
                 {:else if row.last_seen}
                   <time datetime={row.last_seen} title={new Date(row.last_seen).toLocaleString()}>{ago(row.last_seen, now)}</time>
                 {:else}—{/if}
               </td>
               <td>
                 <span class="flex items-center gap-1.5">
-                  <span class={['size-1.5 rounded-full', row.online ? 'bg-emerald-500' : 'bg-base-400']}></span>
-                  {row.online ? 'Online' : 'Offline'}
+                  {#if row.screen === false}
+                    {const used = $derived(row.last_seen !== row.paired_at)}
+                    {const recent = $derived(used && !!row.last_seen && now - Date.parse(row.last_seen) < 120000)}
+                    <span class={['size-1.5 rounded-full', recent ? 'bg-emerald-500' : 'bg-base-400']}></span>
+                    {!used ? 'Not used yet' : recent ? 'Active' : 'Idle'}
+                  {:else}
+                    <span class={['size-1.5 rounded-full', row.online ? 'bg-emerald-500' : 'bg-base-400']}></span>
+                    {row.online ? 'Online' : 'Offline'}
+                  {/if}
                 </span>
               </td>
             {/if}
@@ -290,7 +308,7 @@
     <div class="empty">
       <span class="glyph mask-[url(iconoir/icons/key.svg)]"></span>
       <h2>No API keys yet</h2>
-      <p>Create a key to give an agent access to selected viewers and stores.</p>
+      <p>Create a key to give an agent access to selected devices and stores.</p>
     </div>
   {:else if shared}
     <div class="empty">
@@ -300,11 +318,11 @@
   {:else if !access.pending.length}
     <div class="empty">
       <span class="glyph size-3.5! mask-[url(iconoir/icons/web-window.svg)]"></span>
-      <h2>{access.required ? 'No paired viewers' : 'No viewers connected'}</h2>
+      <h2>{access.required ? 'No devices yet' : 'No devices connected'}</h2>
       {#if access.required}
-        <button class="hover:underline" onclick={() => adding.open()}>Add a screen</button>
+        <button class="hover:underline" onclick={() => adding.open()}>Add a device</button>
       {:else}
-        <a href="/" target="_blank" rel="noopener" class="flex items-center gap-1 hover:underline">Open Portal to connect a viewer<span class="glyph mask-[url(iconoir/icons/arrow-up-right.svg)]"></span></a>
+        <a href="/" target="_blank" rel="noopener" class="flex items-center gap-1 hover:underline">Open Portal to connect a device<span class="glyph mask-[url(iconoir/icons/arrow-up-right.svg)]"></span></a>
       {/if}
     </div>
   {/if}
@@ -315,7 +333,7 @@
   {#if target}
     {#if !keys}
       <button role="menuitem" class="option" onclick={() => target && view(target.id)}>
-        <span class="glyph mask-[url(iconoir/icons/eye.svg)]"></span>{shared ? 'View items' : 'View screen'}
+        <span class="glyph mask-[url(iconoir/icons/eye.svg)]"></span>{shared ? 'View items' : device?.screen === false ? 'View state' : 'View screen'}
       </button>
     {/if}
     {#if picture}
@@ -323,8 +341,18 @@
         <span class={['glyph', picture.cast ? 'mask-[url(iconoir/icons/chromecast.svg)]' : 'mask-[url(iconoir/icons/link.svg)]']}></span>{picture.cast ? 'Show Portal' : 'New link'}
       </button>
     {/if}
+    {#if device}
+      <button role="menuitem" class="option" onclick={() => open(device.key ? 'New key' : 'Add key', device)}>
+        <span class="glyph mask-[url(iconoir/icons/key.svg)]"></span>{device.key ? 'New key' : 'Add key'}
+      </button>
+      {#if device.key && device.screen}
+        <button role="menuitem" class="option" onclick={() => open('Remove key', device)}>
+          <span class="glyph mask-[url(iconoir/icons/xmark.svg)]"></span>Remove key
+        </button>
+      {/if}
+    {/if}
     {#if keys || shared || access.required}
-      <button role="menuitem" class="option" onclick={() => open(keys ? 'Edit key' : shared ? 'Rename store' : 'Rename viewer', target)}>
+      <button role="menuitem" class="option" onclick={() => open(keys ? 'Edit key' : shared ? 'Rename store' : 'Rename device', target)}>
         <span class="glyph mask-[url(iconoir/icons/edit-pencil.svg)]"></span>{keys ? 'Edit' : 'Rename'}
       </button>
       <button role="menuitem" class="option" onclick={() => open(keys ? 'Revoke' : 'Delete', target)}>
@@ -353,27 +381,31 @@
         </button>
       </div>
     {:else if action === 'Delete' || action === 'Revoke'}
-      <p class="break-words">{action} <strong class="font-medium">{name}</strong>? {keys ? 'Agents using this key will lose access immediately.' : shared ? 'This permanently deletes every document in this store. Screens and agents using it will lose access immediately.' : 'This will disconnect the screen and permanently delete all screens and data saved for this viewer.'}</p>
+      <p class="break-words">{action} <strong class="font-medium">{name}</strong>? {keys ? 'Agents using this key will lose access immediately.' : shared ? 'This permanently deletes every document in this store. Screens and agents using it will lose access immediately.' : 'This will disconnect the device and permanently delete its screens and data.'}</p>
+    {:else if action.endsWith(' key') && !keys}
+      <p class="break-words">{#if action === 'Add key'}Create a key for <strong class="font-medium">{name}</strong>? A board or script with it can read and change this device’s state, and nothing else.
+        {:else if action === 'New key'}Create a new key for <strong class="font-medium">{name}</strong>? The current key stops working, so you’ll need to update the board or script.
+        {:else}Remove the key from <strong class="font-medium">{name}</strong>? Boards and scripts using it will lose access immediately.{/if}</p>
     {:else if action === 'New link'}
       <p class="break-words">Create a new link for <strong class="font-medium">{name}</strong>? The current link stops working, so you’ll need to update the device.</p>
     {:else if action}
       <input class="block h-7 w-full bg-transparent text-sm font-medium outline-hidden placeholder:text-base-400 dark:placeholder:text-base-600"
-        aria-label={keys ? 'Name' : shared ? 'Store name' : 'Viewer name'} placeholder={keys ? 'Key name' : shared ? 'Store name' : 'Viewer name'}
+        aria-label={keys ? 'Name' : shared ? 'Store name' : 'Device name'} placeholder={keys ? 'Key name' : shared ? 'Store name' : 'Device name'}
         maxlength="64" required bind:value={name} autocomplete="off" />
       {#if keys}
         <fieldset class="mt-4 text-xs">
-          <legend class="mb-1 text-base-600 dark:text-base-400">Viewers</legend>
+          <legend class="mb-1 text-base-600 dark:text-base-400">Devices</legend>
           <div class="-mx-2 max-h-48 overflow-y-auto px-2">
             {#each devices as device (device.id)}
               <label class="setting-row relative cursor-pointer has-focus-visible:bg-base-50 dark:has-focus-visible:bg-base-850">
                 <input type="checkbox" class="peer absolute inset-0 size-full cursor-pointer opacity-0" bind:group={assigned} value={device.id} />
                 <span class="glyph mask-[url(iconoir/icons/web-window.svg)]"></span>
                 <span class="min-w-0 flex-1 truncate">{device.name}</span>
-                {#if !device.online}<span class="text-[11px] text-base-500">Offline</span>{/if}
+                {#if !device.online && device.screen !== false}<span class="text-[11px] text-base-500">Offline</span>{/if}
                 <span class="glyph size-4 opacity-0 mask-[url(iconoir/icons/check.svg)] peer-checked:opacity-100"></span>
               </label>
             {:else}
-              <p class="text-base-500">No viewers yet.</p>
+              <p class="text-base-500">No devices yet.</p>
             {/each}
           </div>
         </fieldset>
@@ -427,13 +459,13 @@
     <div class="mt-4 flex justify-end gap-1.5">
       {#if !secret}<button type="button" class="secondary" disabled={busy} onclick={() => dialog.close()}>Cancel</button>{/if}
       <button class="primary" disabled={busy || (!secret && (!name.trim() || (!target && keys && !assigned.length && !Object.keys(stores).length)))}>
-        {secret ? 'Done' : action.startsWith('Create') || action === 'New link' ? 'Create' : action === 'Edit key' || action.startsWith('Rename') ? 'Save' : action}
+        {secret ? 'Done' : action.startsWith('Create') || action === 'New link' || (!keys && (action === 'New key' || action === 'Add key')) ? 'Create' : action === 'Edit key' || action.startsWith('Rename') ? 'Save' : action}
       </button>
     </div>
   </form>
 </dialog>
 
-{#if page === 'Viewers'}<AddScreen bind:this={adding} {apiKey} pending={access.pending.length} />{/if}
+{#if page === 'Devices'}<AddDevice bind:this={adding} {apiKey} pending={access.pending.length} />{/if}
 
 <style>
   th, td { padding: .375rem .5rem; text-align: start; font-weight: 400 }

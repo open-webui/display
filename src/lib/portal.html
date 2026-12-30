@@ -59,7 +59,9 @@
   for (const [name, access] of Object.entries(decode(config.stores || '{}'))) stores[name] = openStore(name, access);
 
   const portal = window.portal = {
-    viewer: decode(config.viewer || '{}'),
+    device: decode(config.viewer || '{}'),
+    // The name up to 0.6, for saved screens.
+    get viewer() { return portal.device },
     get state() { return state },
     // Runs for changes made elsewhere. updateState() resolves with the application's own.
     get onstate() { return onstate },
@@ -87,7 +89,7 @@
     } else if (data.state) {
       state = data.state;
       if (data.notify) onstate?.(state);
-    } else if (data.viewer) portal.viewer = data.viewer;
+    } else if (data.viewer) portal.device = data.viewer;
   };
   if (config.channel) parent.postMessage({ portalConnect: config.channel }, config.parent, [port2]);
   addEventListener('pagehide', () => port.postMessage({ action: 'close' }));

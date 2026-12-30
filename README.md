@@ -39,7 +39,7 @@ uvx oportal@latest --host 0.0.0.0 --admin-api-key open-sesame --api-key agent-00
 
 1. Scan the terminal QR code with a phone on the same Wi-Fi, or open [Portal](http://localhost:8000) on your computer. Leave the six-digit code on screen.
 2. On the computer, open [Admin](http://localhost:8000/admin) in a new tab and sign in with `open-sesame`.
-3. Under **Viewers**, find the matching code, name the browser `Kitchen` and click **Approve**.
+3. Under **Devices**, find the matching code, name the browser `Kitchen` and click **Approve**.
 
 </details>
 

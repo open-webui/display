@@ -1,4 +1,4 @@
-"""A broadcast library and independent viewer libraries, each with one live selection."""
+"""A broadcast library and independent device libraries, each with one live selection."""
 
 import asyncio
 import logging
@@ -85,7 +85,7 @@ def linked_files(content: str | None) -> set[str]:
 class Selection(BaseModel):
     owner: str | None = None
     name: str = ""
-    # Inheriting viewers can have their own state for the broadcast HTML.
+    # Inheriting devices can have their own state for the broadcast HTML.
     inherit: bool = False
     revision: int | None = None
     expires_at: float | None = None
@@ -95,17 +95,30 @@ class Selection(BaseModel):
 
 
 class Display:
-    def __init__(self, directory: Path | None, viewer: str | None = None):
+    def __init__(self, directory: Path | None, device: str | None = None):
         self.directory = directory
-        self.viewer = viewer
+        self.device = device
         self.saved = False
         self.files: set[str] = set()
         self.client: str | None = None
         self.history: dict[int, HistoryEntry] = {}
         self.memory: dict[int, SavedScreen] = {}
-        self.selection = Selection(inherit=bool(viewer))
+        self.selection = Selection(inherit=bool(device))
         self.content: str | None = None
         self.timer: asyncio.TimerHandle | None = None
+        # Changes to a device without a screen, which has no connection to count them.
+        self.revision = 0
+        self.updated_at: datetime | None = None
+        self.allowance = 20.0
+        self.last_update = time.monotonic()
+
+    def limit(self):
+        now = time.monotonic()
+        self.allowance = min(20, self.allowance + (now - self.last_update) * 10)
+        self.last_update = now
+        if self.allowance < 1:
+            raise HTTPException(429, "Too many state updates")
+        self.allowance -= 1
 
     def restore(self):
         folder = self.directory
@@ -159,7 +172,7 @@ class Display:
 
     def persist(self):
         selection = self.selection
-        if selection.revision is None and not selection.inherit:
+        if selection.revision is None and not selection.inherit and self.content is not None:
             # A deleted live revision and its input are only valid until restart.
             selection = Selection(name=selection.name)
         self.write("current", selection)
@@ -209,7 +222,7 @@ class Display:
         self.store(key, saved, time.time())
         if publish:
             self.select(key, saved, owner=owner, stores=stores)
-        elif self.viewer:
+        elif self.device:
             self.persist()
         while len(self.history) > LIMIT:
             self.remove(min(k for k in self.history if k != self.selection.revision))

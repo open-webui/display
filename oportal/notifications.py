@@ -19,6 +19,8 @@ import httpx2
 from fastapi.sse import KEEPALIVE_COMMENT, ServerSentEvent, format_sse_event
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, SecretStr, TypeAdapter, ValidationError, field_validator
 
+from .viewer import DEVICE
+
 if TYPE_CHECKING:
     from .access import Grant
 
@@ -39,14 +41,14 @@ Timestamp = Annotated[AwareDatetime, BeforeValidator(timestamp)]
 
 @dataclass(frozen=True)
 class EventFilter:
-    viewer: str | None
+    device: str | None
     keys: list[str]
     start: datetime | None
     end: datetime | None
     grant: "Grant"
 
     def visible(self, events):
-        return [e for e in events if self.grant.allows(e["viewer"]["id"])]
+        return [e for e in events if self.grant.allows(e["device"]["id"])]
 
     def __post_init__(self):
         if self.start and self.end and self.end <= self.start:
@@ -62,7 +64,7 @@ class EventPage(BaseModel):
 class Webhook(BaseModel, extra="forbid", strict=True):
     url: str
     secret: SecretStr
-    viewer: str | None = Field(None, min_length=1, max_length=64)
+    device: str | None = Field(None, validation_alias=DEVICE, min_length=1, max_length=64)
     keys: list[str] = Field(default_factory=list)
 
     @field_validator("url")
@@ -93,9 +95,9 @@ def configuration(raw: str) -> list[Webhook]:
         raise RuntimeError("Invalid PORTAL_WEBHOOKS. Check webhook URLs, secrets and filters.") from None
 
 
-def select(event: dict, viewer: str | None, keys: list[str]) -> dict | None:
-    source = event["viewer"]
-    if viewer and viewer.casefold() not in (source["id"], source["name"].casefold()):
+def select(event: dict, device: str | None, keys: list[str]) -> dict | None:
+    source = event["device"]
+    if device and device.casefold() not in (source["id"], source["name"].casefold()):
         return None
     if not keys:
         return event
@@ -135,7 +137,7 @@ async def worker(index: int, hook: Webhook, queue: asyncio.Queue, deliveries: di
             try:
                 client.cookies.clear()
                 delivery = asyncio.create_task(deliver(client, hook, event))
-                deliveries[index] = (event["viewer"]["id"], delivery)
+                deliveries[index] = (event["device"]["id"], delivery)
                 if not await delivery:
                     logging.warning("Webhook %d failed for %s", index, event["id"])
             except asyncio.CancelledError:
@@ -164,16 +166,16 @@ class Notifications:
             self.queues.append(queue)
             self.workers.append(asyncio.create_task(worker(index, hook, queue, self.deliveries)))
 
-    def forget(self, viewer_id: str):
-        self.recent = deque((e for e in self.recent if e["viewer"]["id"] != viewer_id), maxlen=self.recent.maxlen)
+    def forget(self, device_id: str):
+        self.recent = deque((e for e in self.recent if e["device"]["id"] != device_id), maxlen=self.recent.maxlen)
         for queue in self.queues:
             for _ in range(queue.qsize()):
                 event = queue.get_nowait()
                 queue.task_done()
-                if event["viewer"]["id"] != viewer_id:
+                if event["device"]["id"] != device_id:
                     queue.put_nowait(event)
         for owner, delivery in self.deliveries.values():
-            if owner == viewer_id:
+            if owner == device_id:
                 delivery.cancel()
         self.wake.set()
         self.wake = asyncio.Event()
@@ -193,12 +195,14 @@ class Notifications:
         self.evicted_at = None
         self.wake = asyncio.Event()
 
-    def publish(self, viewer, revision: int, timestamp: datetime, changes: dict):
-        if not viewer or not changes or self.closed:
+    def publish(self, device, revision: int, timestamp: datetime, changes: dict):
+        if not device or not changes or self.closed:
             return
+        source = {"id": device.id, "name": device.name}
         event = {
             "type": "statechange", "id": secrets.token_hex(16), "revision": revision,
-            "timestamp": timestamp.isoformat(), "viewer": {"id": viewer.id, "name": viewer.name},
+            "timestamp": timestamp.isoformat(), "device": source,
+            "viewer": source,  # The name up to 0.6, for existing webhooks.
             "changes": changes,
         }
         if len(self.recent) == self.recent.maxlen:
@@ -208,7 +212,7 @@ class Notifications:
         self.wake = asyncio.Event()
         for index, queue in enumerate(self.queues):
             hook = self.hooks[index]
-            if selected := select(event, hook.viewer, hook.keys):
+            if selected := select(event, hook.device, hook.keys):
                 try:
                     queue.put_nowait(selected)
                 except asyncio.QueueFull:
@@ -229,11 +233,11 @@ class Notifications:
             at = datetime.fromisoformat(event["timestamp"])
             if filters.end and at >= filters.end:
                 continue
-            # Advance past nonmatching keys and viewers too, so quiet filters can keep up.
+            # Advance past nonmatching keys and devices too, so quiet filters can keep up.
             cursor = event["id"]
             if filters.start and at < filters.start:
                 continue
-            if selected := select(event, filters.viewer, filters.keys):
+            if selected := select(event, filters.device, filters.keys):
                 matches.append(selected)
         return EventPage(events=matches, last_event_id=cursor, truncated=truncated)
 
@@ -289,6 +293,6 @@ class Notifications:
                 cursor = event["id"]
                 if not filters.grant.valid():
                     return
-                if selected := select(event, filters.viewer, filters.keys):
+                if selected := select(event, filters.device, filters.keys):
                     yield ServerSentEvent(event="statechange", id=cursor, data=selected)
             await wake.wait()

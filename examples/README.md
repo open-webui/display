@@ -6,8 +6,8 @@ Each folder has one standalone HTML file, a Python launcher and a prompt for you
 
 ## Run an example
 
-1. [Start Portal](../README.md) and [pair a viewer](../GUIDE.md#viewer-pairing) named `Kitchen`. For two screens, pair a second browser named `Office`.
-2. From the repository root, set `PORTAL_URL` and enter an agent API key with access to those viewers. If Portal generated a key file, you can set `PORTAL_API_KEY_FILE` to its path instead.
+1. [Start Portal](../README.md) and [pair a device](../GUIDE.md#pair-a-device) named `Kitchen`. For two screens, pair a second browser named `Office`.
+2. From the repository root, set `PORTAL_URL` and enter an agent API key with access to those devices. If Portal generated a key file, you can set `PORTAL_API_KEY_FILE` to its path instead.
 3. Run a launcher with Python 3.12 or later. Each uses the standard library and [one shared client](_portal.py).
 
 ```sh
@@ -17,16 +17,16 @@ python examples/morning-briefing/agent.py Kitchen
 python examples/morning-briefing/agent.py Kitchen --update '{"weather":"19° · Sunny","headline":"Gallery opens at noon"}'
 ```
 
-Each command targets a connected viewer by name or ID. A screen replaces the current page. Announcements use a temporary overlay. Try these next.
+Each command targets a connected device by name or ID. A screen replaces the current page. Announcements use a temporary overlay. Try these next.
 
 - **Receive a decision.** Run `python examples/approval-terminal/agent.py Kitchen` and tap Approve or Decline within two minutes. The command prints the result.
 - **Follow events.** Run `python examples/family-dashboard/agent.py Kitchen --watch` and check a grocery item. The agent prints JSON lines using `GET /portal/events`. Press Ctrl+C to stop watching. The screen stays open.
 - **Speak to two rooms.** Run `python examples/multi-room-announcements/agent.py Kitchen Office --data '{"message":"Dinner is ready."}'`. Both screens keep running underneath.
-- **Use your own agent.** Send the entire `index.html` as `content` to `set_portal`. Set `viewer`, plus `wait: true` for a result, `trusted: true` for device apps, or `overlay: true` for announcements. Each guide shows the expected input or output. Replace the sample logic with your own integrations.
+- **Use your own agent.** Send the entire `index.html` as `content` to `set_portal`. Set `device`, plus `wait: true` for a result, `trusted: true` for device apps, or `overlay: true` for announcements. Each guide shows the expected input or output. Replace the sample logic with your own integrations.
 
 ## Device access
 
-[Configure Trusted mode](../GUIDE.md#trusted-mode) for examples marked **Trusted**. Keep the tab visible, opt in on the viewer and enable only the input being used. Native browser and operating system permissions still apply. For a local [source build](../GUIDE.md#from-source), start the server with two origins. Open `http://127.0.0.1:8000` for pairing and set `PORTAL_URL` to that address in the launcher terminal.
+[Configure Trusted mode](../GUIDE.md#trusted-mode) for examples marked **Trusted**. Keep the tab visible, opt in on the device and enable only the input being used. Native browser and operating system permissions still apply. For a local [source build](../GUIDE.md#from-source), start the server with two origins. Open `http://127.0.0.1:8000` for pairing and set `PORTAL_URL` to that address in the launcher terminal.
 
 ```sh
 PORTAL_VIEWER_ORIGIN=http://127.0.0.1:8000 \

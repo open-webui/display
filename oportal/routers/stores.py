@@ -57,9 +57,9 @@ def find_store(grant: Grant, ref: str, *, write: bool = False) -> StoreResponse:
 
 def attachments(grant: Grant, display: Display, requested: Attachments | None) -> dict[str, Attachment]:
     """Resolve names once. A caller can only share access that its own key has."""
-    # Broadcasts and open viewers have no single approved audience.
-    if requested and (not access.REQUIRED or display.viewer not in access.devices):
-        raise HTTPException(403, "Attach stores to one paired viewer")
+    # Broadcasts and open devices have no single approved audience.
+    if requested and (not access.REQUIRED or display.device not in access.devices):
+        raise HTTPException(403, "Attach stores to one paired device")
     return {alias: Attachment(id=find_store(grant, item.id, write=item.access == "write").id, access=item.access)
             for alias, item in (requested or {}).items()}
 
@@ -81,7 +81,7 @@ def author(grant: Grant) -> str:
 
 @router.get("/stores", operation_id="list_stores")
 async def list_stores(grant: Caller) -> list[StoreResponse]:
-    """List shared stores this key can use. Stores outlive screens and need no connected viewer."""
+    """List shared stores this key can use. Stores outlive screens and need no connected device."""
     return [StoreResponse(**s.model_dump(), access=level) for s in Stores.records.values()
             if (level := access.store_access(grant.id, s.id))]
 

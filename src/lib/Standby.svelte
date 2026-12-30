@@ -30,7 +30,7 @@
   <!-- Nobody can press these on a picture. -->
   <header class={['relative z-20 flex items-center gap-2 px-5', image && 'invisible']}>
     <img src={logo} alt="Open WebUI Portal" class="mr-auto size-7 dark:invert" />
-    <button class="control relative" onclick={openSettings} aria-label="Viewer settings" title={trusted ? 'Trusted mode active · Viewer settings' : 'Viewer settings'}>
+    <button class="control relative" onclick={openSettings} aria-label="Device settings" title={trusted ? 'Trusted mode active · Device settings' : 'Device settings'}>
       <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/settings.svg)]"></span>
       {#if trusted}<span class="trust-indicator"><span class="sr-only">Trusted mode active</span></span>{/if}
     </button>

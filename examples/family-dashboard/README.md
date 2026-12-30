@@ -2,7 +2,7 @@
 
 Share a weekly schedule, reminders and a shopping list.
 
-[Set up Portal](../README.md#run-an-example) and replace the viewer names below.
+[Set up Portal](../README.md#run-an-example) and replace the device names below.
 
 ```sh
 python examples/family-dashboard/agent.py Kitchen
@@ -10,7 +10,7 @@ python examples/family-dashboard/agent.py Kitchen
 
 The first day is today. Select a day, add groceries or check them off. The agent receives the checked item names. A new input replaces the local list.
 
-Watch `pickedUp` changes with `--watch` or filter `get_portal_events` by viewer and key.
+Watch `pickedUp` changes with `--watch` or filter `get_portal_events` by device and key.
 
 Send new input from another terminal.
 

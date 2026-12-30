@@ -84,13 +84,13 @@
   }
 
   async function renameViewer(name: string) {
-    if (!viewerId) throw Error('Wait for the viewer to reconnect.');
+    if (!viewerId) throw Error('Wait for the device to reconnect.');
     const response = await fetch('/viewers/' + viewerId, {
       method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'rename', name }), signal: AbortSignal.timeout(10000)
     });
-    if (response.status === 409) throw Error('Choose a different viewer name.');
-    if (!response.ok) throw Error('Could not rename this viewer. Try again.');
+    if (response.status === 409) throw Error('Choose a different device name.');
+    if (!response.ok) throw Error('Could not rename this device. Try again.');
   }
 
   function endTrusted() {
@@ -386,7 +386,7 @@
 {/if}
 {#if screen && info && !image}
   <button class={["control live-settings fixed top-4 right-4 z-20 bg-white/90 shadow-sm dark:bg-neutral-900/90 pointer-coarse:size-7 pointer-coarse:before:absolute pointer-coarse:before:-inset-1.5", (preferences.trusted || active) && "sensing"]}
-    onclick={openSettings} aria-label="Viewer settings" title={preferences.trusted ? 'Trusted mode active · Viewer settings' : 'Viewer settings'}>
+    onclick={openSettings} aria-label="Device settings" title={preferences.trusted ? 'Trusted mode active · Device settings' : 'Device settings'}>
     <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/settings.svg)]"></span>
     {#if preferences.trusted}<span class="trust-indicator pointer-coarse:top-0 pointer-coarse:end-0"><span class="sr-only">Trusted mode active</span></span>{/if}
   </button>

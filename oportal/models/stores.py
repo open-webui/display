@@ -25,7 +25,7 @@ class Store(Base):
     name = Column(Text, nullable=False)
     data = Column(JSON, nullable=False)
     rev = Column(BigInteger, nullable=False)  # counts writes
-    updated_by = Column(Text, nullable=False)  # agent, admin, key:<id> or viewer:<id>
+    updated_by = Column(Text, nullable=False)  # agent, admin, key:<id> or device:<id>
     updated_at = Column(BigInteger, nullable=False)  # epoch nanoseconds
     created_at = Column(BigInteger, nullable=False)
 
@@ -46,7 +46,7 @@ class StoreModel(BaseModel):
     name: str
     rev: str = Field(description="Changes on every write.")
     updated_at: Timestamp
-    updated_by: str = Field(description="agent, admin, key:<id> or viewer:<id>.")
+    updated_by: str = Field(description="agent, admin, key:<id> or device:<id>.")
     created_at: Timestamp
 
 

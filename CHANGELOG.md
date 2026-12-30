@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.0] - 2026-12-30
+
+### Added
+
+- Device keys connect buttons, sensors, lights and scripts that have no screen. In Admin, choose **Add device → No screen**. A key can only read and change its own device’s state.
+- **⋯ → Add key** on a device with a screen, so a button beside a tablet can share its state.
+- Admin shows the live state of devices without a screen, and when they last checked in.
+
+### Changed
+
+- Viewers are now called devices, in Admin and in the API. Use `device` in requests, `/admin/devices` for management and `portal.device` in HTML. Requests, webhook filters, scripts and saved screens that use `viewer` keep working.
+- `GET /portal` returns `devices`, with `viewers` kept as a copy over HTTP. MCP returns only `devices`. State change events include both names.
+- `/admin/devices` and `/admin/keys` return `devices` instead of `viewers` for each key’s assignments.
+
 ## [0.6.0] - 2026-12-30
 
 ### Added

@@ -2,7 +2,7 @@
 
 Set a local alarm and hear a spoken briefing or a repeating chime.
 
-[Set up Portal](../README.md#run-an-example) and replace the viewer names below.
+[Set up Portal](../README.md#run-an-example) and replace the device names below.
 
 ```sh
 python examples/bedside-clock/agent.py Kitchen
@@ -10,7 +10,7 @@ python examples/bedside-clock/agent.py Kitchen
 
 Tap Set alarm to enable sound. The alarm runs only in the open page. Browser suspension can delay it. Time is local and the next occurrence is used.
 
-Watch `alarmStatus` changes with `--watch` or filter `get_portal_events` by viewer and key.
+Watch `alarmStatus` changes with `--watch` or filter `get_portal_events` by device and key.
 
 Send new input from another terminal.
 

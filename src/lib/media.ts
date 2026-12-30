@@ -29,7 +29,7 @@ export function loadSettings(): Settings {
   try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch {}
   const suffix = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0').slice(0, 6);
   const settings = {
-    name: typeof saved.name === 'string' && saved.name.trim() ? saved.name.trim().slice(0, 64) : 'Viewer ' + suffix,
+    name: typeof saved.name === 'string' && saved.name.trim() ? saved.name.trim().slice(0, 64) : 'Device ' + suffix,
     trusted: false, // Approval lasts for this open tab only.
     access: saved.access && typeof saved.access === 'object' ? saved.access : {},
     camera: readDevice(saved.camera),

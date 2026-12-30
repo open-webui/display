@@ -20,6 +20,7 @@ from mcp_types import AudioContent, ImageContent, ResourceLink
 from pydantic import Field
 from starlette.applications import Starlette
 
+from .compat import OldArguments
 from .media import MediaRequest, MediaType
 from .notifications import EventPage, Timestamp
 from .trusted import OriginIsolation
@@ -57,6 +58,7 @@ def http_app() -> Starlette:
         if token is None:
             raise ToolError("Missing API key")
         request.headers["X-API-Key"] = token.token
+        request.headers["X-Portal-MCP"] = "true"
 
     # MCP arguments are JSON. Adapt multipart uploads and binary responses below.
     mcp = FastMCP.from_fastapi(
@@ -73,18 +75,20 @@ def http_app() -> Starlette:
         ],
     )
 
+    mcp.add_middleware(OldArguments())
+
     @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
     async def get_portal_events(
-        viewer: Target | None = None, key: str | list[str] | None = None,
+        device: Target | None = None, key: str | list[str] | None = None,
         start_time: Timestamp | None = None, end_time: Timestamp | None = None,
         last_event_id: str | None = None,
     ) -> EventPage:
-        """Poll retained changes by viewer ID or name and one or more state keys.
+        """Poll retained changes by device ID or name and one or more state keys.
         RFC 3339 start_time is inclusive, end_time exclusive. Resume with last_event_id.
         If truncated, refresh state with get_portal."""
         keys = [key] if isinstance(key, str) else key or []
         try:
-            filters = event_filter(caller(), viewer, keys, start_time, end_time)
+            filters = event_filter(caller(), device, keys, start_time, end_time)
         except HTTPException as exc:
             raise ToolError(exc.detail) from None
         except ValueError as exc:
@@ -103,12 +107,12 @@ def http_app() -> Starlette:
 
     @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False})
     async def get_portal_media(
-        type: MediaType, viewer: str | None = None,
+        type: MediaType, device: str | None = None,
         duration: Annotated[float | None, Field(gt=0, le=30)] = None, audio: bool = False,
     ) -> ToolResult:
-        """Capture image, audio or video from enabled viewer inputs. Specify viewer if ambiguous.
+        """Capture image, audio or video from enabled device inputs. Specify device if ambiguous.
         Recordings default to 5s (max 30). Use audio=true for sound on video. Read video once within 60s."""
-        data = MediaRequest(type=type, viewer=viewer, duration=duration, audio=audio)
+        data = MediaRequest(type=type, device=device, duration=duration, audio=audio)
         if type == "video":
             if media.video_slots.locked():
                 raise ToolError("Read outstanding video resources before requesting more")
@@ -124,7 +128,7 @@ def http_app() -> Starlette:
             raise
         if type == "video":
             key = secrets.token_urlsafe(24)
-            media.videos[key] = (body, mime, grant, data.viewer)
+            media.videos[key] = (body, mime, grant, data.device)
             asyncio.get_running_loop().call_later(60, media.discard_video, key)
             link = ResourceLink(uri=f"portal://media/{key}", name="video." + mime.split("/")[1],
                                 mimeType=mime, size=len(body))

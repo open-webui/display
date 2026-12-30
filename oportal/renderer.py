@@ -1,6 +1,6 @@
 """Draw screens as pictures for devices without a browser.
 
-Chromium opens Portal as an ordinary paired viewer, so state, stores and overlays need no second implementation.
+Chromium opens Portal as an ordinary paired device, so state, stores and overlays need no second implementation.
 """
 
 import asyncio
@@ -141,7 +141,7 @@ class Gateway:
 
 @dataclass
 class Page:
-    viewer: str
+    device: str
     settings: access.ImageSettings
     credential: str
     context: str = ""
@@ -317,7 +317,7 @@ class Renderer:
             now = time.monotonic()
             for page in list(self.pages.values()):
                 if now - page.used > PAGE_IDLE:
-                    await self.close(page.viewer)
+                    await self.close(page.device)
             if not self.pages:
                 async with self.starting:
                     if not self.pages:
@@ -353,12 +353,12 @@ class Renderer:
                     await self.send("Runtime.runIfWaitingForDebugger", session=child)
 
     def forget(self, page: Page):
-        if self.pages.get(page.viewer) is page:
-            del self.pages[page.viewer]
+        if self.pages.get(page.device) is page:
+            del self.pages[page.device]
         access.renderers.pop(page.credential, None)
 
-    async def close(self, viewer: str):
-        if page := self.pages.get(viewer):
+    async def close(self, device: str):
+        if page := self.pages.get(device):
             self.forget(page)
             if page.context:
                 with suppress(ConnectionError, TimeoutError):
@@ -368,7 +368,7 @@ class Renderer:
         settings = page.settings
         token = secrets.token_urlsafe(32)
         page.credential = access.digest(token)
-        access.renderers[page.credential] = page.viewer
+        access.renderers[page.credential] = page.device
         origin = f"http://127.0.0.1:{self.gateway.portal[1]}"
         page.context = (await self.send("Target.createBrowserContext"))["browserContextId"]
         await self.send("Storage.setCookies", {"browserContextId": page.context, "cookies": [{
@@ -385,34 +385,34 @@ class Renderer:
         await self.emulate(page.session, settings)
         await self.send("Page.navigate", {"url": origin + "/?image"}, page.session)
         async with asyncio.timeout(15):
-            while not self.connected(page.viewer):
+            while not self.connected(page.device):
                 await asyncio.sleep(0.05)
         page.opened = True
 
-    async def page(self, viewer: str, settings: access.ImageSettings, server: tuple[str, int]) -> Page:
-        page = self.pages.get(viewer)
+    async def page(self, device: str, settings: access.ImageSettings, server: tuple[str, int]) -> Page:
+        page = self.pages.get(device)
         if page and page.settings == settings:
             page.used = time.monotonic()
             return page
-        await self.close(viewer)
+        await self.close(device)
         self.gateway.portal = server
         await self.start()
-        if viewer not in self.pages:
+        if device not in self.pages:
             if len(self.pages) >= MAX_PAGES:
                 oldest = min(self.pages.values(), key=lambda p: p.used)
                 if time.monotonic() - oldest.used < 15:
                     raise HTTPException(503, "Too many image screens are active", headers={"Retry-After": "30"})
-                await self.close(oldest.viewer)
-            self.pages[viewer] = Page(viewer, settings, "")
-        return self.pages[viewer]
+                await self.close(oldest.device)
+            self.pages[device] = Page(device, settings, "")
+        return self.pages[device]
 
     async def shoot(self, page: Page, format: str) -> bytes:
         options = {"format": "png"} if format == "png" else {"format": "jpeg", "quality": 85}
         return base64.b64decode((await self.send("Page.captureScreenshot", options, page.session))["data"])
 
-    async def picture(self, viewer: str, settings: access.ImageSettings, server: tuple[str, int], format: str) -> tuple[bytes, str]:
+    async def picture(self, device: str, settings: access.ImageSettings, server: tuple[str, int], format: str) -> tuple[bytes, str]:
         """Return the current picture and its tag. Requests within half a second share one."""
-        page = await self.page(viewer, settings, server)
+        page = await self.page(device, settings, server)
         try:
             async with page.lock:
                 fresh = not page.opened
@@ -436,11 +436,11 @@ class Renderer:
                 page.pictures[format] = (data, tag, page.used)
                 return data, tag
         except (ConnectionError, TimeoutError):
-            await self.close(viewer)
+            await self.close(device)
             raise HTTPException(503, "The screen could not be drawn. Try again", headers={"Retry-After": "5"}) from None
 
-    async def input(self, viewer: str, settings: access.ImageSettings, server: tuple[str, int], event: "access.ScreenInput"):
-        page = await self.page(viewer, settings, server)
+    async def input(self, device: str, settings: access.ImageSettings, server: tuple[str, int], event: "access.ScreenInput"):
+        page = await self.page(device, settings, server)
         try:
             async with page.lock:
                 if not page.opened:
@@ -464,7 +464,7 @@ class Renderer:
                     await self.send("Input.dispatchKeyEvent", {"type": "keyUp", **key}, page.session)
                 page.pictures.clear()
         except (ConnectionError, TimeoutError):
-            await self.close(viewer)
+            await self.close(device)
             raise HTTPException(503, "The screen did not respond. Try again") from None
 
 

@@ -1,4 +1,4 @@
-"""Short-lived requests routed to individual viewer connections."""
+"""Short-lived requests routed to individual device connections."""
 
 import asyncio
 import hashlib
@@ -11,7 +11,7 @@ from fastapi import HTTPException, Request, Response
 from fastapi.sse import ServerSentEvent
 from pydantic import BaseModel, Field, model_validator
 
-from .viewer import Viewer, ViewerReport
+from .viewer import DEVICE, BrowserReport, ScreenDevice
 
 if TYPE_CHECKING:
     from .access import Grant
@@ -26,17 +26,17 @@ MAX_MEDIA = 16 * 1024 * 1024
 TIMEOUT_MARGIN = 15
 ERRORS = {
     "denied": (403, "Capture disabled or permission denied"),
-    "cancelled": (403, "Capture cancelled by viewer"),
-    "unavailable": (404, "Device unavailable"),
-    "busy": (409, "Viewer busy"),
-    "failed": (502, "Viewer could not capture media"),
+    "cancelled": (403, "Capture cancelled by device"),
+    "unavailable": (404, "Input unavailable"),
+    "busy": (409, "Device busy"),
+    "failed": (502, "Device could not capture media"),
     "timeout": (504, "Capture timed out"),
 }
 
 
 class MediaRequest(BaseModel, extra="forbid", strict=True):
     type: MediaType
-    viewer: str | None = Field(None, max_length=64, pattern=r"\S", description="Viewer ID or unique name.")
+    device: str | None = Field(None, validation_alias=DEVICE, max_length=64, pattern=r"\S", description="Device ID or unique name.")
     duration: float | None = Field(None, gt=0, le=30, description="Recording seconds, default 5.")
     audio: bool = Field(False, description="Include microphone audio with video.")
 
@@ -48,10 +48,10 @@ class MediaRequest(BaseModel, extra="forbid", strict=True):
             raise ValueError("Only video accepts an additional audio track")
         return self
 
-    def allowed(self, viewer: Viewer) -> bool:
+    def allowed(self, device: ScreenDevice) -> bool:
         if self.type == "audio":
-            return viewer.microphone
-        return viewer.camera and (not self.audio or viewer.microphone)
+            return device.microphone
+        return device.camera and (not self.audio or device.microphone)
 
 
 @dataclass
@@ -67,12 +67,12 @@ class Capture:
             self.result.set_exception(HTTPException(status, detail))
 
 
-class ViewerMedia:
+class DeviceMedia:
     def __init__(self, notify: Callable[[], None]):
         self.notify = notify
-        self.viewers: dict[str, Viewer | None] = {}
+        self.devices: dict[str, ScreenDevice | None] = {}
         self.pending: dict[str, Capture] = {}
-        # One-shot MCP resources are retained until read, expired or deleted with their viewer.
+        # One-shot MCP resources are retained until read, expired or deleted with their device.
         self.videos: dict[str, tuple[bytes, str, "Grant", str]] = {}
         self.video_slots = asyncio.Semaphore(4)
 
@@ -80,54 +80,54 @@ class ViewerMedia:
         if self.videos.pop(key, None):
             self.video_slots.release()
 
-    def forget(self, viewer_id: str):
+    def forget(self, device_id: str):
         for key, (_, _, _, owner) in list(self.videos.items()):
-            if owner == viewer_id:
+            if owner == device_id:
                 self.discard_video(key)
 
-    def report(self, client: str, report: ViewerReport, identity: str | None = None, paired_id: str | None = None) -> Viewer:
-        if client not in self.viewers:
-            raise HTTPException(404, "Viewer disconnected")
-        previous = self.viewers[client]
+    def report(self, client: str, report: BrowserReport, identity: str | None = None, paired_id: str | None = None) -> ScreenDevice:
+        if client not in self.devices:
+            raise HTTPException(404, "Device disconnected")
+        previous = self.devices[client]
         public_id = previous.id if previous else secrets.token_hex(8)
         if paired_id:
             public_id = paired_id
         elif identity and not previous:
             stable = hashlib.sha256(identity.encode()).hexdigest()[:24]
             # Duplicated tabs share local preferences but must remain separately targetable.
-            if not any(v and v.id == stable for v in self.viewers.values()):
+            if not any(v and v.id == stable for v in self.devices.values()):
                 public_id = stable
-        viewer = Viewer(id=public_id, **report.model_dump())
-        viewer.name = viewer.name.strip() or f"Viewer {public_id[:6]}"
-        self.viewers[client] = viewer
+        device = ScreenDevice(id=public_id, **report.model_dump())
+        device.name = device.name.strip() or f"Device {public_id[:6]}"
+        self.devices[client] = device
         job = self.pending.get(client)
-        if job and not job.request.allowed(viewer):
+        if job and not job.request.allowed(device):
             job.fail(*ERRORS["denied"])
-        return viewer
+        return device
 
     def disconnect(self, client: str) -> None:
-        self.viewers.pop(client, None)
+        self.devices.pop(client, None)
         if job := self.pending.get(client):
-            job.fail(404, "Viewer disconnected")
+            job.fail(404, "Device disconnected")
 
     def target(self, name: str | None, request: MediaRequest | None = None, allowed: frozenset[str] | None = None) -> str:
         # One physical browser may have multiple tabs. Use its latest active connection.
-        latest = {v.id: (k, v) for k, v in self.viewers.items() if v and (allowed is None or v.id in allowed)}
+        latest = {v.id: (k, v) for k, v in self.devices.items() if v and (allowed is None or v.id in allowed)}
         candidates = dict(latest.values())
         if name:
             target = name.strip().casefold()
             by_id = {k: v for k, v in candidates.items() if target == v.id}
             candidates = by_id or {k: v for k, v in candidates.items() if target == v.name.casefold()}
         if not candidates:
-            raise HTTPException(404, "Viewer unavailable")
+            raise HTTPException(404, "Device unavailable")
         if not name and request:
             candidates = {k: v for k, v in candidates.items() if request.allowed(v)}
         if len(candidates) > 1:
-            raise HTTPException(409, "Multiple viewers match. Specify a viewer ID from get_portal.")
+            raise HTTPException(409, "Multiple devices match. Specify a device ID from get_portal.")
         if not candidates:
             raise HTTPException(*ERRORS["denied"])
-        client, viewer = next(iter(candidates.items()))
-        if request and not request.allowed(viewer):
+        client, device = next(iter(candidates.items()))
+        if request and not request.allowed(device):
             raise HTTPException(*ERRORS["denied"])
         return client
 
@@ -163,7 +163,7 @@ class ViewerMedia:
         # A transition to null cancels the previous capture, even on caller timeout.
         if not job:
             return None, ServerSentEvent(event="media", raw_data="null")
-        data = {**job.request.model_dump(exclude={"viewer"}), "token": token}
+        data = {**job.request.model_dump(exclude={"device"}), "token": token}
         return token, ServerSentEvent(event="media", data=data)
 
     async def upload(self, client: str, request: Request) -> Response:

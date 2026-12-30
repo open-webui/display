@@ -63,13 +63,13 @@ def run(
     live=False,
     store=None,
 ):
-    """Send the adjacent HTML to explicit viewers. Follow one state key on the first viewer."""
+    """Send the adjacent HTML to explicit devices. Follow one state key on the first device."""
     folder = Path(script).resolve().parent
     html = (folder / "index.html").read_text(encoding="utf-8")
     input_tag = '<script type="application/json" id="input">'
     parser = argparse.ArgumentParser(description=folder.name)
     parser.add_argument(
-        "viewers", nargs="+" if multi else 1, metavar="VIEWER", help="Viewer name or ID"
+        "devices", nargs="+" if multi else 1, metavar="DEVICE", help="Device name or ID"
     )
     if input_tag in html:
         parser.add_argument(
@@ -88,21 +88,21 @@ def run(
     args = parser.parse_args()
     watching = getattr(args, "watch", False)
     targets = []
-    for name in args.viewers:
-        viewers = request("/portal", viewer=name)["viewers"]
-        if len(viewers) != 1:
+    for name in args.devices:
+        devices = request("/portal", device=name)["devices"]
+        if len(devices) != 1:
             parser.error(f"Connect {name} first.")
-        viewer = viewers[0]
-        if trusted and not viewer["trusted"]:
+        device = devices[0]
+        if trusted and not device.get("trusted"):
             parser.error(f"Enable Trusted mode in {name} and keep it visible.")
-        if viewer["id"] in targets:
-            parser.error("Choose different viewers.")
-        targets.append(viewer["id"])
+        if device["id"] in targets:
+            parser.error("Choose different devices.")
+        targets.append(device["id"])
     if getattr(args, "update", None) is not None:
         for target in targets:
-            request("/portal/state", args.update, viewer=target)
+            request("/portal/state", args.update, device=target)
         return
-    filters = {"viewer": targets[0], "key": key}
+    filters = {"device": targets[0], "key": key}
     if watching:
         cursor = request("/portal/events", **filters)["last_event_id"]
     screens = {}
@@ -115,7 +115,7 @@ def run(
             before, _, after = html.partition(input_tag)
             page = before + input_tag + initial + after[after.index("</script>") :]
         screens[target] = page
-        body = {"viewer": target, "content": page, "trusted": trusted}
+        body = {"device": target, "content": page, "trusted": trusted}
         if getattr(args, "store", None):
             body["stores"] = {store: {"id": args.store, "access": "write"}}
         if overlay:
@@ -138,7 +138,7 @@ def run(
                 )
                 if page["truncated"]:
                     raise SystemExit(
-                        "Event history expired. Check the viewer and restart the example."
+                        "Event history expired. Check the device and restart the example."
                     )
                 cursor = page["last_event_id"]
                 for event in page["events"]:
@@ -148,7 +148,7 @@ def run(
                     print(json.dumps(event), flush=True)
                     if respond:
                         for target, content in screens.items():
-                            if request("/portal", viewer=target)["content"] != content:
+                            if request("/portal", device=target)["content"] != content:
                                 raise SystemExit("Screen replaced. Stopped responding.")
                         respond(value, targets)
                 time.sleep(0.5)

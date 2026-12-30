@@ -11,10 +11,13 @@ from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException, Request
 from fastapi.sse import ServerSentEvent
-from pydantic import BaseModel, Field, JsonValue, model_validator
+from pydantic import AliasChoices, BaseModel, Field, JsonValue, model_validator
 
 Target = Annotated[str, Field(min_length=1, max_length=64, pattern=r"\S")]
 OverlayId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")]
+# Portal called devices viewers up to 0.6. Requests can still use the old name.
+DEVICE = AliasChoices("device", "viewer")
+DEVICES = AliasChoices("devices", "viewers")
 MAX_OVERLAYS = 16
 MAX_STATE = 64 * 1024
 
@@ -31,7 +34,7 @@ class Capabilities(BaseModel, extra="forbid"):
     trusted: dict[Feature, Status] = Field(default_factory=dict)
 
 
-class ViewerReport(BaseModel):
+class BrowserReport(BaseModel):
     width: int = Field(gt=0, description="Viewport width in CSS pixels.")
     height: int = Field(gt=0, description="Viewport height in CSS pixels.")
     fullscreen: bool = False
@@ -45,15 +48,26 @@ class ViewerReport(BaseModel):
     capabilities: Capabilities = Field(default_factory=Capabilities)
 
 
-class Registration(ViewerReport, extra="forbid"):
+class Registration(BrowserReport, extra="forbid"):
     # Only a hash of this browser secret becomes the public, routable ID.
     identity: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
 
 
-class Viewer(ViewerReport):
+class Device(BaseModel):
+    """Anything agents can address by name. On its own it only has state."""
+
     id: str
+    name: str
+    screen: bool = Field(False, description="False for buttons, sensors, lights and scripts. Use set_portal_state, never HTML.")
     state: dict[str, Any] = Field(default_factory=dict)
     updated_at: datetime | None = None
+    last_seen: datetime | None = Field(None, description="When it last checked in, to the minute.")
+
+
+class ScreenDevice(BrowserReport, Device):
+    """A connected screen, with what its browser reports."""
+
+    screen: bool = Field(True, description="Whether it can show HTML now.")
     image: bool = Field(False, description="Shown as still pictures that refresh every few seconds or slower. "
                                            "No sound, video or animation. Prefer large text and persistent content over short overlays.")
     overlays: list[str] = Field(default_factory=list, description="Active overlay IDs. Empty string denotes unnamed.")
@@ -176,8 +190,8 @@ class Session:
         self.updated_at = datetime.now(timezone.utc)
         self.changed()
 
-    def describe(self, viewer: Viewer, *, detailed: bool) -> Viewer:
-        capabilities = viewer.capabilities
+    def describe(self, device: ScreenDevice, *, detailed: bool) -> ScreenDevice:
+        capabilities = device.capabilities
         if not detailed:
             # Retain the same context keys and capture readiness. Omitted features
             # require detailed discovery before inferring support or permission.
@@ -186,7 +200,7 @@ class Session:
                 sandboxed={k: v for k, v in capabilities.sandboxed.items() if v == "available"},
                 trusted={k: v for k, v in capabilities.trusted.items() if v in ("available", "granted", "prompt")},
             )
-        return viewer.model_copy(update={
+        return device.model_copy(update={
             "capabilities": capabilities,
             "state": self.state(),
             "updated_at": self.updated_at,
@@ -226,7 +240,7 @@ class Session:
         removed = {k: layer.agent_state.get(k) if key is None and not layer.trusted else None
                    for key, layer in self.layers.items() for k in layer.app_state}
         for layer in self.layers.values():
-            layer.close("Viewer disconnected")
+            layer.close("Device disconnected")
         self.layers.clear()
         self.changed(removed)
 
@@ -262,7 +276,7 @@ class Session:
                 raise HTTPException(409, "Another application owns this state key")
             previous, state = layer.state, merge_patch(layer.state, patch)
             if len(json.dumps(others | layer.published | {k: state.get(k) for k in patch}).encode()) > MAX_STATE:
-                raise HTTPException(413, "Viewer state exceeds 64 KiB")
+                raise HTTPException(413, "Device state exceeds 64 KiB")
             changes = {k: state.get(k) for k in patch if not same(previous.get(k), state.get(k))}
             if changes:
                 layer.set_app(state, changes)

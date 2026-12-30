@@ -123,7 +123,7 @@
         await renameViewer(name);
       } catch (e) {
         if (current === generation) {
-          error = e instanceof Error ? e.message : 'Could not rename this viewer.';
+          error = e instanceof Error ? e.message : 'Could not rename this device.';
           nameInput?.select();
         }
         return;
@@ -188,7 +188,7 @@
 {#key policyKey}
   {#if mounted}<CapabilityProbe {settings} {theme} refresh={refreshCount} receive={value => discover('sandboxed', value)} />{/if}
 {/key}
-<dialog bind:this={dialog} onclose={close} aria-label="Viewer settings" closedby="any"
+<dialog bind:this={dialog} onclose={close} aria-label="Device settings" closedby="any"
   class="m-auto max-h-[calc(100dvh-1.5rem)] w-96 max-w-[calc(100vw-1.5rem)] rounded-3xl bg-white text-base-900 shadow-xl backdrop:bg-black/45 dark:bg-base-900 dark:text-white dark:backdrop:bg-black/60">
   <header class="sticky top-0 z-10 flex items-center gap-1.5 bg-white px-4 pt-3 pb-1.5 dark:bg-base-900">
     <h2 class="me-auto text-[15px] font-medium text-base-900 dark:text-base-100">Settings</h2>
@@ -207,10 +207,10 @@
   </header>
   <form oninput={() => saved = false} onsubmit={e => { e.preventDefault(); save(); }} class="flex flex-col gap-1 px-4 pb-3">
     <label class="setting-row grid grid-cols-[6rem_minmax(0,1fr)]">
-      <span>Viewer name</span>
+      <span>Device name</span>
       <input id="viewer-name" type="text" bind:this={nameInput} value={viewerName} aria-describedby="viewer-name-hint"
         class="h-8 w-full min-w-0 truncate rounded-lg bg-black/[.035] px-2.5 text-start text-base-900 outline-hidden transition-colors placeholder:text-base-500 focus:bg-black/[.06] dark:bg-white/[.055] dark:text-base-100 dark:focus:bg-white/[.09]"
-        required maxlength="64" autocomplete="off" placeholder="Viewer name" readonly={renaming}
+        required maxlength="64" autocomplete="off" placeholder="Device name" readonly={renaming}
         onfocus={e => e.currentTarget.select()}
         oninput={e => { editedName = e.currentTarget.value; error = ''; }}
         onkeydown={e => {
@@ -221,7 +221,7 @@
           e.currentTarget.blur();
         }} />
     </label>
-    <p id="viewer-name-hint" class="hint -mt-1.5">Agents use this name to find your viewer.</p>
+    <p id="viewer-name-hint" class="hint -mt-1.5">Agents use this name to find this device.</p>
     {#each inputs as input}
       {const options = $derived(devices.filter(d => d.kind === input.kind && d.deviceId && d.deviceId !== 'default'))}
       {const selected = $derived(draft[input.key].deviceId)}
