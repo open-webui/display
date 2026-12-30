@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.0] - 2026-12-30
+
+### Added
+
+- Tags reach several devices at once. In Admin, choose **⋯ → Edit** on a device to add them. Agents send `tag` instead of `device` to show a screen, change state or list devices.
+
+### Changed
+
+- **Rename** is now **Edit** for devices in Admin.
+
 ## [0.7.0] - 2026-12-30
 
 ### Added

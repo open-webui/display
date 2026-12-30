@@ -13,7 +13,7 @@ Devices were called viewers up to 0.6. Requests that still use `viewer` or `/adm
 Open Portal on the device. In [Admin → Devices](http://localhost:8000/admin), compare the six digits on screen, keep or edit the suggested name and click **Approve**. There’s nothing to type on the device. A request disappears within about 20 seconds of closing the browser. Otherwise, it expires after five minutes and refreshes automatically. Use **Deny** for an unexpected request.
 
 - Before approval the browser can only see the pairing screen. A paired browser reconnects using an HTTP-only cookie. Tabs in the same browser profile share the device. Clearing site data requires approval again.
-- In **Device settings**, edit **Device name** and choose **Save**. A paired browser can rename only itself. In **Admin → Devices**, choose **⋯ → Rename**, enter the new name and select **Save**. Press Escape to cancel.
+- In **Device settings**, edit **Device name** and choose **Save**. A paired browser can rename only itself. In **Admin → Devices**, choose **⋯ → Edit**, enter the new name and select **Save**. Press Escape to cancel.
 - The name updates across connected tabs and Admin. Saved screens and API key assignments stay with the device ID. **Delete** disconnects the browser, removes it from all API keys and permanently deletes its screens, drafts and data. Broadcast screens, shared uploads and other devices are unaffected.
 - Upgrading from 0.3 requires one approval per browser. Keep its site data and the server’s history directory to restore the old library when prompted.
 - On a trusted network, open `http://<server-ip>:8000` to pair and display content. HTTP sends device cookies and content in cleartext. Use [HTTPS](#https-on-another-device) on shared networks. Outside localhost, HTTPS enables the browser’s [screen wake lock](#keep-the-screen-awake), camera and microphone APIs. Switching from HTTP to HTTPS requires pairing again.
@@ -66,8 +66,25 @@ You can send the same JSON to MCP `set_portal`. Add `"duration":10` to clear aft
 
 - `GET /portal` or `get_portal` lists connected screens with their capabilities, active overlay IDs and state, plus every [device without a screen](#devices-without-a-screen). Use `device` to inspect one device's screen.
 - Add `"device":"Kitchen"` to target a unique name or use its public ID. Portal remembers each browser by ID, even after a rename.
-- Omit `device` to replace or clear **all authorized screens**, including offline devices. Only an unrestricted key or an admin can change the default for new connections. A targeted clear or expiry leaves just that device blank until its next screen or broadcast.
+- Send `"tag":"kitchen"` instead of `device` to reach [every device with that tag](#tags).
+- Omit `device` and `tag` to replace or clear **all authorized screens**, including offline devices. Only an unrestricted key or an admin can change the default for new connections. A targeted clear or expiry leaves just that device blank until its next screen or broadcast.
 - Overlays appear above the screen, accept no clicks and leave the underlying page running. They only go to connected devices. The default lifetime is 10 seconds. Set `duration` to zero to keep one until stopped, replaced or disconnected.
+
+### Tags
+
+Use a tag to reach several devices together, such as everything in the kitchen or downstairs. In **Admin → Devices**, choose **⋯ → Edit**, type a tag and press Enter.
+
+```sh
+curl --fail "$PORTAL_URL/portal" -H "X-API-Key: $PORTAL_API_KEY" \
+  --json '{"tag":"kitchen","content":"<h1>Dinner’s ready</h1>"}'
+curl --fail "$PORTAL_URL/portal/state?tag=kitchen" -H "X-API-Key: $PORTAL_API_KEY" --json '{"dinner":"ready"}'
+```
+
+- `set_portal`, `set_portal_state` and `get_portal` accept `tag`. Over HTTP, `set_portal_state` and `get_portal` take it in the query, like `device`. Everything else works on one device.
+- State also reaches tagged [devices without a screen](#devices-without-a-screen). Screens skip them.
+- Each device keeps its own copy of the screen and state. Use a [store](#shared-stores) for data that should stay the same on all of them.
+- A key only reaches the tagged devices it’s assigned. A tag that matches none of them returns `404`, and nothing changes.
+- Agents see each device’s `tags` in `get_portal` but can’t change them. Capitals don’t matter. A device can have 16 tags of up to 32 characters.
 
 ### Saved screens
 
@@ -199,7 +216,7 @@ Read what agents have set for it.
 curl "$PORTAL_URL/portal" -H "X-API-Key: $DEVICE_KEY"
 ```
 
-An agent sets it by name, with `set_portal_state` or its own key.
+An agent sets it by name or [tag](#tags), with `set_portal_state` or its own key.
 
 ```sh
 curl "$PORTAL_URL/portal/state?device=Bedside%20button" -H "X-API-Key: $PORTAL_API_KEY" --json '{"light":"amber"}'
@@ -356,7 +373,7 @@ await portal.updateState({ occupancy: 2 })
 
 - Updates follow [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396). Objects merge, arrays replace, and null removes a field.
 - `portal.onstate` runs when you set it, if there is state, and after every agent update. It does not run for the page's own `updateState()`, which resolves with the new state. Several quick updates can arrive as one call with the latest state.
-- Omit `device` to update every authorized screen. Each keeps its own copy, so a targeted update can give one device different values for the same broadcast HTML.
+- Omit `device` and `tag` to update every authorized screen. Each keeps its own copy, so a targeted update can give one device different values for the same broadcast HTML.
 - Values from an agent stay with the screen and survive restarts. Values from the page clear when it stops or its device disconnects. State on overlays and trusted applications stays in memory only.
 - When both set the same field, the latest write wins. If the page's value then clears, the agent's last value returns.
 - Showing new HTML starts with empty state.
@@ -666,7 +683,7 @@ Send the admin key in `X-API-Key`. These operations stay out of the agent tool l
 | Approve a pending request | `POST /admin/devices` with `{"id":"<request-id>","name":"Kitchen"}` |
 | Add a device with a key | `POST /admin/devices` with `{"name":"Bedside button"}`. Copy `key` from the response. |
 | Add or replace a device’s key | `POST /admin/devices/{id}/key`. `DELETE` removes it from a device with a screen. |
-| Rename a device | `PATCH /admin/devices/{id}` with `{"name":"Dining"}` |
+| Rename or tag a device | `PATCH /admin/devices/{id}` with `name`, `tags` or both, such as `{"tags":["kitchen","downstairs"]}`. This replaces the device’s tags. |
 | Deny a pairing request | `DELETE /admin/pairings/{id}` |
 | Delete a device and its screens and state | `DELETE /admin/devices/{id}` |
 | Create an image link | `POST /admin/screens` with `{"name":"Desk","image":{"width":800,"height":480}}`. Copy `url` from the response. |

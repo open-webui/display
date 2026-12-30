@@ -47,7 +47,7 @@ from .routers.stores import (
 )
 from .utils import Success, no_store
 from .viewer import (
-    MAX_OVERLAYS, MAX_STATE, Layer, Message, OverlayId, Registration, ScreenDevice, Session, Target, Device, BrowserReport, DEVICE, merge_patch, same,
+    MAX_OVERLAYS, MAX_STATE, Layer, Message, OverlayId, Registration, ScreenDevice, Session, TagTarget, Target, Device, BrowserReport, DEVICE, merge_patch, same,
 )
 
 
@@ -244,6 +244,16 @@ def destinations(grant: Grant) -> list[Display]:
             and (not access.REQUIRED or d.device in access.devices)]
 
 
+def tagged(grant: Grant, tag: str, device: str | None = None) -> list[Display]:
+    """Never return an empty list. Without a target, a request would reach every screen."""
+    if device or grant.role == "device":
+        raise HTTPException(422, "Use device or tag, not both" if device else "A device key only reaches its own device")
+    matches = [d for d in destinations(grant) if access.tagged(d.device, tag)]
+    if not matches:
+        raise HTTPException(404, "No available device has this tag")
+    return matches
+
+
 def resolve(grant: Caller, device: Target | None = None) -> Display:
     if device is None:
         if grant.devices is None:
@@ -259,6 +269,8 @@ def resolve(grant: Caller, device: Target | None = None) -> Display:
     if len(matches) > 1:
         raise HTTPException(409, "Specify a device ID from get_portal.")
     if not matches:
+        if device and any(access.tagged(d.device, device) for d in destinations(grant)):
+            raise HTTPException(404, "This is a tag, not a device. Send it as tag")
         raise HTTPException(404, "Device unavailable")
     return matches[0]
 
@@ -693,7 +705,8 @@ class PortalRequest(ScreenContent):
 
     duration: float | None = Field(None, ge=0, strict=True, allow_inf_nan=False,
                                    description="Seconds. Overlays default to 10, zero keeps an overlay active.")
-    device: Target | None = Field(None, validation_alias=DEVICE, description="Device ID or name. Omit for every authorized screen.")
+    device: Target | None = Field(None, validation_alias=DEVICE, description="Device ID or name. Omit device and tag for every authorized screen.")
+    tag: TagTarget | None = None
     overlay: bool = Field(False, strict=True)
     overlay_id: OverlayId | None = Field(None, description="Name to create, replace or clear with overlay=true.")
     id: OverlayId | None = Field(None, json_schema_extra={"deprecated": True}, description="Legacy alias for overlay_id.")
@@ -715,6 +728,8 @@ class PortalRequest(ScreenContent):
 
     @model_validator(mode="after")
     def check_layer(self):
+        if self.tag is not None and (self.device or self.wait):
+            raise ValueError("Use device or tag, not both" if self.device else "Wait for one device at a time")
         if self.stores and (not self.device or self.content is None or self.overlay or self.trusted):
             raise ValueError("Stores require a device and sandboxed screen content")
         if self.id is not None:
@@ -749,15 +764,17 @@ class ApplicationResult(BaseModel):
 
 @app.get("/portal", operation_id="get_portal")
 async def get_portal(response: Response, request: Request, grant: access.StateCaller, device: Target | None = None,
+                     tag: TagTarget | None = None,
                      include: Literal["capabilities"] | None = None,
                      since: Annotated[int | None, Field(ge=0)] = None,
                      timeout: Annotated[float, Field(ge=0, le=60, allow_inf_nan=False)] = 30) -> PortalState:
-    """Read screens and device state. Target a device by ID or name. Use include=capabilities for full
+    """Read screens and device state. Target a device by ID or name, or list those with a tag. Use include=capabilities for full
     status or since=revision to wait for changes. Devices with screen=false only have state."""
     response.headers["Cache-Control"] = "no-store"
     own = grant.role == "device"
     # A multi-device key has no shared page. Never substitute the global broadcast.
-    display = None if not device and grant.devices is not None and len(grant.devices) != 1 else resolve(grant, device)
+    group = {d.device for d in tagged(grant, tag, device)} if tag is not None else None
+    display = None if group or not device and grant.devices is not None and len(grant.devices) != 1 else resolve(grant, device)
     if own and access.seen(display.device):
         notify_history()
     bare = display is not None and not access.has_screen(display.device)
@@ -780,15 +797,16 @@ async def get_portal(response: Response, request: Request, grant: access.StateCa
             pass
     screen = target.layers[None] if target else screen_layer(display) if display else Layer(None)
     # Devices without a screen never connect, so list them from their records.
-    others = [Device(id=d.device, name=d.selection.name, state=screen_state(d) or {},
+    others = [Device(id=d.device, name=d.selection.name, tags=access.devices[d.device].tags, state=screen_state(d) or {},
                      updated_at=d.updated_at, last_seen=access.devices[d.device].last_seen)
-              for d in destinations(grant) if not access.has_screen(d.device) and (not device or d is display)]
+              for d in destinations(grant) if not access.has_screen(d.device) and (not device or d is display) and (not group or d.device in group)]
     # A board only needs its state. Its key does not read the page.
     found = [tabs[k].describe(v, detailed=include == "capabilities") for k, v in devices.items()
-             if v and grant.allows(v.id) and displays[v.id].client == k and (not device or k == display.client)]
+             if v and grant.allows(v.id) and displays[v.id].client == k and (not device or k == display.client)
+             and (not group or v.id in group)]
     for item in found:
         if record := access.devices.get(item.id):
-            item.last_seen = record.last_seen
+            item.last_seen, item.tags = record.last_seen, record.tags
     found += others
     return PortalState(content=None if own else screen.content, state=screen.state, revision=version, devices=found,
                        viewers=None if request.headers.get("X-Portal-MCP") else found)
@@ -821,18 +839,18 @@ def merge_state(state: dict | None, patch: dict) -> dict:
                 "Name a device without a screen, such as a button or light, to set its state directly.",
 )
 async def set_portal_state(grant: access.StateCaller, state: Annotated[dict[str, Any], Body(
-    description="Only the fields to change. Use device and overlay_id query parameters for routing.", examples=[{"temperature": 24}]
-)], device: Target | None = None, overlay_id: OverlayId | Literal[""] | None = None) -> Success:
+    description="Only the fields to change. Use device or tag, and overlay_id, query parameters for routing.", examples=[{"temperature": 24}]
+)], device: Target | None = None, tag: TagTarget | None = None, overlay_id: OverlayId | Literal[""] | None = None) -> Success:
     own = grant.role == "device"
     if own and overlay_id is not None:
         raise HTTPException(422, "A device key only changes the device's own state")
-    # Buttons and sensors are only updated by name, never along with every screen.
-    targets = [resolve(grant, device)] if device or own else [d for d in destinations(grant) if access.has_screen(d.device)]
+    # Buttons and sensors are only updated by name or tag, never along with every screen.
+    targets = tagged(grant, tag, device) if tag is not None else [resolve(grant, device)] if device or own else [d for d in destinations(grant) if access.has_screen(d.device)]
     if own:
         targets[0].limit()
         if access.seen(targets[0].device):
             notify_history()
-    global_update = not device and grant.devices is None
+    global_update = not device and tag is None and grant.devices is None
     pages, layers = [], []
     if overlay_id is None and global_update and broadcast.content is not None:
         pages.append(broadcast)
@@ -1037,7 +1055,7 @@ app.include_router(stores_admin)
     operation_id="set_portal", response_model_exclude_unset=True,
     max_body_size=MAX_HTML_MB * 1_000_000,
     description=(
-        "Show sandboxed HTML or clear with null. Target a device by ID or name. Omit device for all authorized screens. "
+        "Show sandboxed HTML or clear with null. Target a device by ID or name, or several with tag. Omit both for all authorized screens. "
         "Use overlay=true for a click-through overlay, optionally named with overlay_id. "
         "Use wait=true for one device's result. Trusted mode requires device opt-in."
     ),
@@ -1058,6 +1076,10 @@ async def set_portal(request: Request, grant: Caller, data: Annotated[PortalRequ
         raise HTTPException(403, "Only administrators can attach shared files")
     if data.device:
         pages = [resolve_screen(grant, data.device)]
+    elif data.tag is not None:
+        pages = [d for d in tagged(grant, data.tag) if access.has_screen(d.device)]
+        if not pages:
+            raise HTTPException(409, "No device with this tag has a screen. Use set_portal_state")
     elif data.wait:
         client = media.target(None, allowed=grant.devices)
         pages = [displays[devices[client].id]]
@@ -1075,7 +1097,7 @@ async def set_portal(request: Request, grant: Caller, data: Annotated[PortalRequ
         raise HTTPException(403, "Screen disabled")
     if data.trusted or data.overlay:
         targets = [tab] if data.wait or data.trusted else [
-            t for dest in (pages if data.device else destinations(grant)) for t in connected(dest)
+            t for dest in (pages if data.device or data.tag else destinations(grant)) for t in connected(dest)
         ]
         key = (data.overlay_id or "") if data.overlay else None
         if data.trusted and (not trusted.TRUSTED or not devices[tab.client].trusted):

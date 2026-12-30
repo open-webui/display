@@ -14,6 +14,8 @@ from fastapi.sse import ServerSentEvent
 from pydantic import AliasChoices, BaseModel, Field, JsonValue, model_validator
 
 Target = Annotated[str, Field(min_length=1, max_length=64, pattern=r"\S")]
+TagTarget = Annotated[str, Field(min_length=1, max_length=64, pattern=r"\S",
+                                 description="Reach every authorized device with this tag. Use instead of device.")]
 OverlayId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")]
 # Portal called devices viewers up to 0.6. Requests can still use the old name.
 DEVICE = AliasChoices("device", "viewer")
@@ -58,6 +60,7 @@ class Device(BaseModel):
 
     id: str
     name: str
+    tags: list[str] = Field(default_factory=list, description="Pass one as tag to reach every device that has it.")
     screen: bool = Field(False, description="False for buttons, sensors, lights and scripts. Use set_portal_state, never HTML.")
     state: dict[str, Any] = Field(default_factory=dict)
     updated_at: datetime | None = None

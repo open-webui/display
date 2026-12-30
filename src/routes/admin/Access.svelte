@@ -1,6 +1,6 @@
 <script module lang="ts">
   type Item = { id: string; name: string };
-  type Device = Item & { browser?: string; online: boolean; last_seen?: string; paired_at?: string; image?: object | null; screen?: boolean; key?: boolean; cast?: { name: string } | null };
+  type Device = Item & { browser?: string; tags?: string[]; online: boolean; last_seen?: string; paired_at?: string; image?: object | null; screen?: boolean; key?: boolean; cast?: { name: string } | null };
   type Level = 'read' | 'write';
   type ApiKey = Item & { created_at: string; devices: string[]; stores: Level | Record<string, Level>; expires_at: string | null };
   type Store = Item & { created_at: string };
@@ -24,6 +24,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import AddDevice from './AddDevice.svelte';
+  import Tags from './Tags.svelte';
 
   let { page, access, devices: connected, apiKey, view }: {
     page: 'Devices' | 'API Keys' | 'Stores'; access: Access; devices: Device[];
@@ -45,7 +46,10 @@
     ].join(', ') || 'No access';
     return shared ? row.id : 'browser' in row ? row.browser ?? '' : '';
   }
-  const matches = $derived(rows.filter(row => [row.name, describe(row)].some(value => value.toLowerCase().includes(query))));
+  function labels(row: ApiKey | Device | Store) {
+    return 'tags' in row ? row.tags ?? [] : [];
+  }
+  const matches = $derived(rows.filter(row => [row.name, describe(row), ...labels(row)].some(value => value.toLowerCase().includes(query))));
 
   let drafts = $state<Record<string, string>>({});
   let busy = $state(false);
@@ -58,6 +62,9 @@
   let action = $state('');
   const removing = $derived(action === 'Delete' || action === 'Revoke');
   let name = $state('');
+  let tags = $state<string[]>([]);
+  let draft = $state('');
+  const suggestions = $derived([...new Set(devices.flatMap(labels))].sort());
   let assigned = $state<string[]>([]);
   let scope = $state('none');
   let granted = $state<Record<string, string>>({});
@@ -126,6 +133,8 @@
     copied = false;
     target = item;
     name = item?.name ?? '';
+    tags = item ? [...labels(item as Device)] : [];
+    draft = '';
     const key = access.keys.find(k => k.id === item?.id);
     assigned = key?.devices.slice() ?? [];
     granted = typeof key?.stores === 'object' ? { ...key.stores } : {};
@@ -160,10 +169,17 @@
       }
       return;
     }
+    // Keep a tag that was typed but not entered.
+    const labeled = [...new Set([...tags, draft.trim().toLowerCase()])].filter(Boolean);
+    if (action === 'Edit device' && labeled.length > 16) {
+      error = 'A device can have up to 16 tags.';
+      return;
+    }
     const remove = removing;
     const expiry = lifetime === 'custom' ? new Date(expiration) : lifetime === 'never' ? null : new Date(Date.now() + Number(lifetime) * 86400000);
     const result = await request(path, remove ? 'DELETE' : target ? 'PATCH' : 'POST', remove ? undefined : {
       name: name.trim(),
+      ...(action === 'Edit device' && { tags: labeled }),
       ...(keys && { devices: assigned, stores, expires_at: expiry?.toISOString() ?? null })
     });
     if (result?.key) {
@@ -241,7 +257,8 @@
         <tr>
           <th scope="col">Name</th>
           <th scope="col" class="hidden @lg:table-cell">{keys ? 'Access' : shared ? 'ID' : 'Type'}</th>
-          <th scope="col" class="hidden @2xl:table-cell">{keys || shared ? 'Created' : 'Last seen'}</th>
+          {#if suggestions.length && !keys && !shared}<th scope="col" class="hidden @2xl:table-cell">Tags</th>{/if}
+          <th scope="col" class={['hidden @2xl:table-cell', !keys && !shared && 'w-24']}>{keys || shared ? 'Created' : 'Last seen'}</th>
           <th scope="col" class="w-26 @lg:w-32">{keys ? 'Expires' : shared ? 'API keys' : 'Status'}</th>
           <th scope="col" class="w-9 pointer-coarse:w-12"><span class="sr-only">Actions</span></th>
         </tr>
@@ -249,6 +266,7 @@
       <tbody>
         {#each matches as row (row.id)}
           {const details = $derived(describe(row))}
+          {const tagged = $derived(labels(row))}
           <tr class="hover:bg-base-50 focus-within:bg-base-50 dark:hover:bg-base-850/50 dark:focus-within:bg-base-850/50">
             <td>
               <button aria-label={row.name} aria-describedby={'details-' + row.id} class="flex w-full items-center gap-2 text-start hover:underline"
@@ -261,10 +279,14 @@
                 <span class="min-w-0">
                   <span class="block truncate text-base-900 dark:text-white" title={row.name}>{row.name}</span>
                   <span id={'details-' + row.id} class="block truncate @lg:hidden">{details}</span>
+                  {#if tagged.length}<span class="mt-0.5 flex flex-wrap gap-1 @2xl:hidden"><Tags tags={tagged} readonly /></span>{/if}
                 </span>
               </button>
             </td>
             <td class="hidden truncate @lg:table-cell" title={details}>{details || '—'}</td>
+            {#if suggestions.length && !keys && !shared}
+              <td class="hidden @2xl:table-cell"><span class="flex flex-wrap gap-1"><Tags tags={tagged} readonly /></span></td>
+            {/if}
             {#if 'devices' in row}
               <td class="hidden truncate @2xl:table-cell">{stamp(row.created_at)}</td>
               <td>{row.expires_at ? (+new Date(row.expires_at) <= now ? 'Expired' : stamp(row.expires_at)) : 'Never'}</td>
@@ -353,8 +375,8 @@
       {/if}
     {/if}
     {#if keys || shared || access.required}
-      <button role="menuitem" class="option" onclick={() => open(keys ? 'Edit key' : shared ? 'Rename store' : 'Rename device', target)}>
-        <span class="glyph mask-[url(iconoir/icons/edit-pencil.svg)]"></span>{keys ? 'Edit' : 'Rename'}
+      <button role="menuitem" class="option" onclick={() => open(keys ? 'Edit key' : shared ? 'Rename store' : 'Edit device', target)}>
+        <span class="glyph mask-[url(iconoir/icons/edit-pencil.svg)]"></span>{shared ? 'Rename' : 'Edit'}
       </button>
       <button role="menuitem" class="option" onclick={() => open(keys ? 'Revoke' : 'Delete', target)}>
         <span class="glyph mask-[url(iconoir/icons/trash.svg)]"></span>{keys ? 'Revoke' : 'Delete'}
@@ -397,6 +419,10 @@
       <input class="block h-7 w-full bg-transparent text-sm font-medium outline-hidden placeholder:text-base-400 dark:placeholder:text-base-600"
         aria-label={keys ? 'Name' : shared ? 'Store name' : 'Device name'} placeholder={keys ? 'Key name' : shared ? 'Store name' : 'Device name'}
         maxlength="64" required bind:value={name} autocomplete="off" />
+      {#if action === 'Edit device'}
+        <div class="mt-2"><Tags bind:tags bind:draft {suggestions} /></div>
+        <p class="mt-3 text-xs text-base-600 dark:text-base-400">Agents can send to every device with the same tag.</p>
+      {/if}
       {#if keys}
         <fieldset class="mt-4 text-xs">
           <legend class="mb-1 text-base-600 dark:text-base-400">Devices</legend>
@@ -464,7 +490,7 @@
     <div class={removing ? 'actions' : 'mt-4 flex justify-end gap-1.5'}>
       {#if !secret}<button type="button" class="secondary" disabled={busy} onclick={() => dialog.close()}>Cancel</button>{/if}
       <button class="primary" disabled={busy || (!secret && (!name.trim() || (!target && keys && !assigned.length && !Object.keys(stores).length)))}>
-        {secret ? 'Done' : action.startsWith('Create') || action === 'New link' || (!keys && (action === 'New key' || action === 'Add key')) ? 'Create' : action === 'Edit key' || action.startsWith('Rename') ? 'Save' : action}
+        {secret ? 'Done' : action.startsWith('Create') || action === 'New link' || (!keys && (action === 'New key' || action === 'Add key')) ? 'Create' : action.startsWith('Edit') || action.startsWith('Rename') ? 'Save' : action}
       </button>
     </div>
   </form>

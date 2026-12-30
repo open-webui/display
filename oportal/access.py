@@ -13,7 +13,9 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, Security
 from fastapi.security import APIKeyHeader
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
+from pydantic import (
+    AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, field_validator, model_validator,
+)
 
 from .env import DATA_DIR
 from .models.stores import Permission, Stores
@@ -42,6 +44,20 @@ def digest(secret: str) -> str:
 
 class Label(BaseModel, extra="forbid", str_strip_whitespace=True):
     name: Name
+
+
+def unique_tags(tags: list[str]) -> list[str]:
+    return sorted({tag.casefold() for tag in tags})
+
+
+# Commas separate tags in Admin.
+Tag = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32, pattern=r"^[^,\x00-\x1f]+$")]
+Tags = Annotated[list[Tag], Field(max_length=16), AfterValidator(unique_tags)]
+
+
+class DeviceSettings(BaseModel, extra="forbid", str_strip_whitespace=True):
+    name: Name | None = None
+    tags: Tags | None = None
 
 
 class DeviceRename(Label):
@@ -102,6 +118,8 @@ class Device(Label):
     cast: CastDevice | None = None
     # Lets a board or script read and change this device's state, and nothing else.
     key_hash: str | None = None
+    # Agents can send to every device with a tag. A tag never gives access.
+    tags: Tags = Field(default_factory=list)
 
     @property
     def screen(self) -> bool:
@@ -360,6 +378,10 @@ def rename_device(device: Device, name: str) -> Device:
     return record
 
 
+def tagged(viewer: str, tag: str) -> bool:
+    return REQUIRED and viewer in devices and tag.strip().casefold() in devices[viewer].tags
+
+
 def install(app, displays, changed, rename, revoke, unpair):
     router = APIRouter(dependencies=[Depends(no_store)], include_in_schema=False)
     admin = APIRouter(prefix="/admin", dependencies=[Depends(verify_admin)], include_in_schema=False)
@@ -491,10 +513,15 @@ def install(app, displays, changed, rename, revoke, unpair):
         return {"id": item.id, "name": body.name}
 
     @admin.patch("/devices/{id}")
-    async def update_device(id: str, body: Label):
-        if not REQUIRED or id not in devices:
-            raise HTTPException(404, "Device unavailable")
-        rename(rename_device(devices[id], body.name))
+    async def update_device(id: str, body: DeviceSettings):
+        record = known(id)
+        changes = body.model_dump(exclude_none=True)
+        if body.name:
+            validate_name(body.name, id)
+        record = record.model_copy(update=changes)
+        write("viewers.json", {**devices, id: record})
+        devices[id] = record
+        rename(record)
         return {"ok": True}
 
     @admin.delete("/pairings/{id}")
