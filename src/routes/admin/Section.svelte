@@ -4,13 +4,14 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { slide } from 'svelte/transition';
 
-  let { id, name, online = false, forceOpen = false, addLabel, add, children }: {
-    id: string; name: string; online?: boolean; forceOpen?: boolean; addLabel: string; add: () => void; children: Snippet;
+  let { id, name, online = false, forceOpen = false, addLabel, add, drop, children }: {
+    id: string; name: string; online?: boolean; forceOpen?: boolean; addLabel: string; add: () => void; drop?: () => void; children: Snippet;
   } = $props();
 
   // svelte-ignore state_referenced_locally
   const storage = 'portal.section.' + id;
   let expanded = $state(stored());
+  let over = $state(false);
   const open = $derived(forceOpen || expanded);
 
   function stored() {
@@ -24,7 +25,22 @@
   }
 </script>
 
-<section class="mb-2" aria-labelledby={'section-' + id}>
+<section aria-labelledby={'section-' + id}
+  class={['mb-2 rounded-xl transition-colors', drop && 'outline-1 -outline-offset-1 outline-dashed outline-base-400 dark:outline-base-600',
+    drop && over && 'bg-black/[.045] dark:bg-white/[.06]']}
+  ondragover={e => {
+    if (!drop) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    over = true;
+  }}
+  ondragleave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) over = false; }}
+  ondrop={e => {
+    over = false;
+    if (!drop) return;
+    e.preventDefault();
+    drop();
+  }}>
   <div class="flex h-7 items-center gap-1 ps-3 pe-1 md:ps-2">
     <h2 class="flex h-full min-w-0 flex-1">
       <button id={'section-' + id} aria-expanded={open} aria-controls={'screens-' + id} onclick={toggle}

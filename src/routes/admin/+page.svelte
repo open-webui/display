@@ -96,6 +96,10 @@
   let title = $state('');
   let titleInput = $state<HTMLInputElement>();
   let target = $state<Screen>();
+  let confirmShare = $state<HTMLDialogElement>()!;
+  // A screen on its way to another library. Keeps the copy's ID, so a retry never saves it twice.
+  let sharing = $state<{ screen: Screen; to: { id: string; name: string }; content: string; duration: number | null; saved?: number; error?: string }>();
+  let dragging = $state<Screen>();
   let trigger: HTMLButtonElement;
   let deleting = $state(false);
   let error = $state('');
@@ -124,7 +128,7 @@
     // Whatever is on display stays listed, however old it is.
     const rows = found.filter((s, i) => i < limit || s.live);
     return { ...library, rows, more: found.length - rows.length };
-  }).filter(library => !search || library.rows.length));
+  }).filter(library => !search || library.rows.length || (dragging && library.id !== dragging.viewer)));
   const screen = $derived(results.find(s => s.id === selected) ?? results[0]);
   const index = $derived(results.indexOf(screen));
 
@@ -326,6 +330,54 @@
     }
   }
 
+  async function share(item: Screen, to = { id: '', name: 'Broadcast' }) {
+    menu.hidePopover();
+    if (publishing) return;
+    publishing = true;
+    try {
+      const response = await fetch('/portal/history/' + item.id + scopeOf(item.viewer), { headers: { 'X-API-Key': key } });
+      if (!response.ok) throw Error();
+      const { content, duration } = await response.json();
+      sharing = { screen: item, to, content, duration };
+      confirmShare.showModal();
+    } catch {
+      error = 'Could not load this screen. Try again.';
+    }
+    publishing = false;
+  }
+
+  async function saveShared(publish: boolean) {
+    if (!sharing || publishing) return;
+    publishing = true;
+    sharing.error = undefined;
+    const { to } = sharing;
+    const headers = { 'Content-Type': 'application/json', 'X-API-Key': key };
+    try {
+      if (!sharing.saved) {
+        const response = await fetch('/portal/history' + scopeOf(to.id), {
+          method: 'POST', headers,
+          body: JSON.stringify({ content: sharing.content, title: sharing.screen.title, duration: sharing.duration })
+        });
+        if (!response.ok) throw Error(response.status === 409 ? `No room in ${to.name} for another screen.` : `Could not save to ${to.name}. Try again.`);
+        sharing.saved = (await response.json()).id as number;
+      }
+      if (publish) {
+        const response = await fetch('/portal/history/' + sharing.saved + scopeOf(to.id), { method: 'POST', headers });
+        if (!response.ok) throw Error(`Saved to ${to.name}, but could not show it. Try again.`);
+      }
+      const id = sharing.saved;
+      confirmShare.close();
+      query = '';
+      changePage('');
+      loadLibrary(to.id);
+      selected = id;
+    } catch (cause) {
+      sharing.error = cause instanceof Error && !(cause instanceof TypeError) ? cause.message :
+        sharing.saved ? `Saved to ${to.name}, but could not show it. Try again.` : `Could not save to ${to.name}. Try again.`;
+    }
+    publishing = false;
+  }
+
   async function move(offset: number) {
     const items = search ? results.filter(matches) : results;
     const next = items.indexOf(screen) + offset;
@@ -354,7 +406,7 @@
       return;
     }
     if (page && event.key === 'Escape') drawer = false;
-    if (page || event.target instanceof HTMLSelectElement || confirmDelete?.open || editing || renaming) return;
+    if (page || event.target instanceof HTMLSelectElement || confirmDelete?.open || confirmShare?.open || editing || renaming) return;
     if (menu?.matches(':popover-open')) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -464,7 +516,12 @@
           {#each sections as library (library.id)}
             {const heading = $derived(library.id ? displayName(library) : library.name)}
             <Section id={library.id || 'broadcast'} name={heading} online={library.online} forceOpen={!!search}
-              addLabel={'New screen for ' + heading} add={() => newScreen(library.id)}>
+              addLabel={'New screen for ' + heading} add={() => newScreen(library.id)}
+              drop={dragging && library.id !== dragging.viewer ? () => {
+                const item = dragging;
+                dragging = undefined;
+                if (item) void share(item, { id: library.id, name: heading });
+              } : undefined}>
               {#each library.rows as item (rowKey(item))}
                 {#if renaming === rowKey(item)}
                   <input bind:this={titleInput} bind:value={title} aria-label="Rename screen" maxlength="120"
@@ -475,7 +532,18 @@
                       if (e.key === 'Escape') { e.stopPropagation(); renaming = undefined; }
                     }} />
                 {:else}
-                  <div class="group flex items-center rounded-xl hover:bg-base-100 has-aria-current:bg-black/[.035] dark:hover:bg-base-900 dark:has-aria-current:bg-white/[.045]">
+                  <!-- Drop a screen on another section to copy it there. -->
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <div draggable={!item.inherited}
+                    ondragstart={e => {
+                      if (!e.dataTransfer) return;
+                      e.dataTransfer.effectAllowed = 'copy';
+                      e.dataTransfer.setData('text/plain', name(item));
+                      // Changing the list during dragstart can cancel the drag.
+                      setTimeout(() => dragging = item);
+                    }}
+                    ondragend={() => setTimeout(() => dragging = undefined)}
+                    class="group flex items-center rounded-xl hover:bg-base-100 has-aria-current:bg-black/[.035] dark:hover:bg-base-900 dark:has-aria-current:bg-white/[.045]">
                     <button class="flex min-h-7.5 min-w-0 flex-1 items-center gap-2 rounded-xl py-1 ps-3 pe-2 text-left md:ps-2"
                       title={name(item) + ' · ' + new Date(item.created_at).toLocaleString()} aria-current={!page && item.viewer === viewer && item.id === screen?.id ? 'true' : undefined}
                       onclick={() => selectScreen(item)}>
@@ -494,7 +562,7 @@
                   </div>
                 {/if}
               {:else}
-                <p class="px-3 py-1 text-xs text-base-500 md:px-2">No saved screens</p>
+                <p class="px-3 py-1 text-xs text-base-500 md:px-2">{search ? 'No matching screens' : 'No saved screens'}</p>
               {/each}
               {#if library.more}
                 <button class="px-3 py-1 text-xs text-base-500 transition-colors hover:text-base-900 md:px-2 dark:hover:text-white"
@@ -548,6 +616,11 @@
             <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/chromecast.svg)]"></span> {showLabel(target)}
           </button>
         {/if}
+        {#if target.viewer}
+          <button class="option" role="menuitem" onclick={() => target && share(target)} disabled={publishing}>
+            <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/multi-window.svg)]"></span> Show on all viewers
+          </button>
+        {/if}
         <button class="option" role="menuitem" onclick={() => target && startRename(target)}>
           <span aria-hidden="true" class="glyph mask-[url(iconoir/icons/edit-pencil.svg)]"></span>
           Rename
@@ -588,6 +661,25 @@
       </div>
     </dialog>
 
+    <dialog bind:this={confirmShare} aria-labelledby="share-title" class="panel"
+      oncancel={event => { if (publishing) event.preventDefault(); }} onclose={() => sharing = undefined}>
+      {#if sharing}
+        <h2 id="share-title" class="mb-2 break-words text-sm font-medium">Show on {sharing.to.id ? sharing.to.name : 'all viewers'}?</h2>
+        <p class="break-words text-base-600 dark:text-base-400">
+          <span class="text-base-900 dark:text-base-100">{name(sharing.screen)}</span> will be copied to {sharing.to.name} and replace what {sharing.to.id ? 'it is showing. Its' : 'every viewer is showing, including offline ones. Their'} saved screens are kept.
+        </p>
+        {#if /\bportal\b[\s\S]*\bstores\b/.test(sharing.content)}
+          <p class="mt-2 text-base-900 dark:text-base-100">This screen appears to use shared stores. {sharing.to.id ? 'They won’t be attached to the copy' : 'Broadcasts can’t'}, so parts of it may not work.</p>
+        {/if}
+        {#if sharing.error}<p class="mt-2" role="alert">{sharing.error}</p>{/if}
+        <div class="mt-4 flex flex-wrap justify-end gap-1.5">
+          <button class="secondary" disabled={publishing} onclick={() => confirmShare.close()}>Cancel</button>
+          <button class="secondary max-w-full truncate" disabled={publishing} onclick={() => saveShared(false)}>Save to {sharing.to.name} only</button>
+          <button class="primary max-w-full truncate" disabled={publishing} onclick={() => saveShared(true)}>Show on {sharing.to.id ? sharing.to.name : 'all viewers'}</button>
+        </div>
+      {/if}
+    </dialog>
+
     <main class="relative flex min-w-0 flex-1 flex-col" inert={drawer}>
       <header class={['flex min-h-10 shrink-0 items-center gap-1.5 px-3 pt-2 pb-1 md:min-h-9 md:px-3.5 md:pt-1', !page && !screen && !error && 'absolute inset-x-0 top-0']}>
         {#if !sidebarOpen}
@@ -625,6 +717,13 @@
                 onclick={() => show(screen)} disabled={!ready || publishing || !available}>
                 <span aria-hidden="true" class="glyph size-3 mask-[url(iconoir/icons/chromecast.svg)]"></span>
                 {showLabel(screen)}
+              </button>
+            {/if}
+            {#if screen.viewer && !screen.inherited}
+              <button class="toolbar-action" aria-label="Show on all viewers" title="Show on all viewers"
+                onclick={() => share(screen)} disabled={publishing || !available}>
+                <span aria-hidden="true" class="glyph size-3 mask-[url(iconoir/icons/multi-window.svg)]"></span>
+                <span class="hidden sm:inline">Show on all viewers</span>
               </button>
             {/if}
           {/if}
