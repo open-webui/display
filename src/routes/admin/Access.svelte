@@ -1,6 +1,6 @@
 <script module lang="ts">
   type Item = { id: string; name: string };
-  type Device = Item & { browser?: string; online: boolean; last_seen?: string };
+  type Device = Item & { browser?: string; online: boolean; last_seen?: string; image?: object | null; cast?: { name: string } | null };
   type Level = 'read' | 'write';
   type ApiKey = Item & { created_at: string; viewers: string[]; stores: Level | Record<string, Level>; expires_at: string | null };
   type Store = Item & { created_at: string };
@@ -23,6 +23,7 @@
 
 <script lang="ts">
   import { tick } from 'svelte';
+  import AddScreen from './AddScreen.svelte';
 
   let { page, access, viewers, apiKey, view }: {
     page: 'Viewers' | 'API Keys' | 'Stores'; access: Access; viewers: Device[];
@@ -49,7 +50,9 @@
   let drafts = $state<Record<string, string>>({});
   let busy = $state(false);
   let error = $state('');
+  let notice = $state('');
   let menu: HTMLDivElement;
+  let adding = $state<AddScreen>()!;
   let dialog = $state<HTMLDialogElement>()!;
   let target = $state<Item>();
   let action = $state('');
@@ -103,6 +106,17 @@
     menu.querySelector('button')?.focus();
   }
 
+  const picture = $derived(access.paired.find(d => d.id === target?.id && d.image));
+
+  async function reopen() {
+    if (!picture) return;
+    menu.hidePopover();
+    if (!picture.cast) return open('New link', picture);
+    notice = 'Opening Portal on ' + picture.name + '…';
+    const result = await request('admin/screens/' + picture.id + '/show', 'POST');
+    notice = result ? 'Portal is showing on ' + picture.name + '.' : '';
+  }
+
   function open(title: string, item?: Item) {
     menu.hidePopover();
     action = title;
@@ -127,6 +141,14 @@
   async function submit() {
     if (busy) return;
     const path = shared && !target ? 'stores' : 'admin/' + (keys ? 'keys' : shared ? 'stores' : 'viewers') + (target ? '/' + target.id : '');
+    if (action === 'New link' && target) {
+      const result = await request('admin/screens/' + target.id + '/link', 'POST');
+      if (result) {
+        dialog.close();
+        adding.showLink(name, result.url);
+      }
+      return;
+    }
     const remove = action === 'Delete' || action === 'Revoke';
     const expiry = lifetime === 'custom' ? new Date(expiration) : lifetime === 'never' ? null : new Date(Date.now() + Number(lifetime) * 86400000);
     const result = await request(path, remove ? 'DELETE' : target ? 'PATCH' : 'POST', remove ? undefined : {
@@ -161,8 +183,13 @@
       <button class="toolbar-action" onclick={() => open(keys ? 'Create key' : 'Create store')}>
         <span aria-hidden="true" class="glyph size-3 mask-[url(iconoir/icons/plus.svg)]"></span>{keys ? 'Create key' : 'Create store'}
       </button>
+    {:else if access.required}
+      <button class="toolbar-action" onclick={() => adding.open()}>
+        <span aria-hidden="true" class="glyph size-3 mask-[url(iconoir/icons/plus.svg)]"></span>Add screen
+      </button>
     {/if}
   </div>
+  {#if notice}<p role="status" class="my-2 text-xs md:mx-2">{notice}</p>{/if}
   {#if error && !dialog?.open}<p role="alert" class="my-2 text-xs md:mx-2">{error}</p>{/if}
   {#if page === 'Viewers' && access.pending.length}
     <section aria-labelledby="requests-heading" class="mb-4 px-2">
@@ -274,7 +301,11 @@
     <div class="empty">
       <span class="glyph size-3.5! mask-[url(iconoir/icons/web-window.svg)]"></span>
       <h2>{access.required ? 'No paired viewers' : 'No viewers connected'}</h2>
-      <a href="/" target="_blank" rel="noopener" class="flex items-center gap-1 hover:underline">Open Portal to connect a viewer<span class="glyph mask-[url(iconoir/icons/arrow-up-right.svg)]"></span></a>
+      {#if access.required}
+        <button class="hover:underline" onclick={() => adding.open()}>Add a screen</button>
+      {:else}
+        <a href="/" target="_blank" rel="noopener" class="flex items-center gap-1 hover:underline">Open Portal to connect a viewer<span class="glyph mask-[url(iconoir/icons/arrow-up-right.svg)]"></span></a>
+      {/if}
     </div>
   {/if}
 </section>
@@ -285,6 +316,11 @@
     {#if !keys}
       <button role="menuitem" class="option" onclick={() => target && view(target.id)}>
         <span class="glyph mask-[url(iconoir/icons/eye.svg)]"></span>{shared ? 'View items' : 'View screen'}
+      </button>
+    {/if}
+    {#if picture}
+      <button role="menuitem" class="option" disabled={busy} onclick={reopen}>
+        <span class={['glyph', picture.cast ? 'mask-[url(iconoir/icons/chromecast.svg)]' : 'mask-[url(iconoir/icons/link.svg)]']}></span>{picture.cast ? 'Show Portal' : 'New link'}
       </button>
     {/if}
     {#if keys || shared || access.required}
@@ -317,7 +353,9 @@
         </button>
       </div>
     {:else if action === 'Delete' || action === 'Revoke'}
-      <p class="break-words">{action} <strong class="font-medium">{name}</strong>? {keys ? 'Agents using this key will lose access immediately.' : shared ? 'This permanently deletes every document in this store. Screens and agents using it will lose access immediately.' : 'This will disconnect the browser and permanently delete all screens and data saved for this viewer.'}</p>
+      <p class="break-words">{action} <strong class="font-medium">{name}</strong>? {keys ? 'Agents using this key will lose access immediately.' : shared ? 'This permanently deletes every document in this store. Screens and agents using it will lose access immediately.' : 'This will disconnect the screen and permanently delete all screens and data saved for this viewer.'}</p>
+    {:else if action === 'New link'}
+      <p class="break-words">Create a new link for <strong class="font-medium">{name}</strong>? The current link stops working, so you’ll need to update the device.</p>
     {:else if action}
       <input class="block h-7 w-full bg-transparent text-sm font-medium outline-hidden placeholder:text-base-400 dark:placeholder:text-base-600"
         aria-label={keys ? 'Name' : shared ? 'Store name' : 'Viewer name'} placeholder={keys ? 'Key name' : shared ? 'Store name' : 'Viewer name'}
@@ -389,11 +427,13 @@
     <div class="mt-4 flex justify-end gap-1.5">
       {#if !secret}<button type="button" class="secondary" disabled={busy} onclick={() => dialog.close()}>Cancel</button>{/if}
       <button class="primary" disabled={busy || (!secret && (!name.trim() || (!target && keys && !assigned.length && !Object.keys(stores).length)))}>
-        {secret ? 'Done' : action.startsWith('Create') ? 'Create' : action === 'Edit key' || action.startsWith('Rename') ? 'Save' : action}
+        {secret ? 'Done' : action.startsWith('Create') || action === 'New link' ? 'Create' : action === 'Edit key' || action.startsWith('Rename') ? 'Save' : action}
       </button>
     </div>
   </form>
 </dialog>
+
+{#if page === 'Viewers'}<AddScreen bind:this={adding} {apiKey} pending={access.pending.length} />{/if}
 
 <style>
   th, td { padding: .375rem .5rem; text-align: start; font-weight: 400 }

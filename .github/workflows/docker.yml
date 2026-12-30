@@ -31,6 +31,7 @@ jobs:
         run: |
           for arch in amd64 arm64; do
             docker buildx build --platform "linux/$arch" --load -t "portal:$arch" .
+            docker buildx build --platform "linux/$arch" --target chromium --load -t "portal:chromium-$arch" .
           done
 
       - uses: docker/login-action@v3
@@ -48,7 +49,11 @@ jobs:
           for arch in amd64 arm64; do
             docker tag "portal:$arch" "$image:$version-$arch"
             docker push "$image:$version-$arch"
+            docker tag "portal:chromium-$arch" "$image:$version-chromium-$arch"
+            docker push "$image:$version-chromium-$arch"
           done
           docker buildx imagetools create -t "$image:latest" -t "$image:mcp" \
             -t "$image:$version" -t "$image:$version-mcp" \
             "$image:$version-amd64" "$image:$version-arm64"
+          docker buildx imagetools create -t "$image:chromium" -t "$image:$version-chromium" \
+            "$image:$version-chromium-amd64" "$image:$version-chromium-arm64"

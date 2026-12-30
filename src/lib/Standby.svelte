@@ -3,10 +3,11 @@
   import logo from './open-webui.png';
   import FullscreenButton from './FullscreenButton.svelte';
 
-  let { status, dark, trusted, toggleTheme, openSettings }: {
+  let { status, dark, trusted, image, toggleTheme, openSettings }: {
     status: string;
     dark: boolean;
     trusted: boolean;
+    image: boolean;
     toggleTheme: () => void;
     openSettings: () => void;
   } = $props();
@@ -26,7 +27,8 @@
 </script>
 
 <div class="grid h-dvh grid-rows-[4rem_1fr_4rem]">
-  <header class="relative z-20 flex items-center gap-2 px-5">
+  <!-- Nobody can press these on a picture. -->
+  <header class={['relative z-20 flex items-center gap-2 px-5', image && 'invisible']}>
     <img src={logo} alt="Open WebUI Portal" class="mr-auto size-7 dark:invert" />
     <button class="control relative" onclick={openSettings} aria-label="Viewer settings" title={trusted ? 'Trusted mode active · Viewer settings' : 'Viewer settings'}>
       <span aria-hidden="true" class="glyph size-4 mask-[url(iconoir/icons/settings.svg)]"></span>

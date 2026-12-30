@@ -5,6 +5,8 @@
 !svelte.config.js
 !tsconfig.json
 !vite.config.ts
+!docker/
+!docker/chromium.c
 !src/
 !src/**
 !static/

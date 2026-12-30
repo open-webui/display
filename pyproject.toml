@@ -1,6 +1,6 @@
 [project]
 name = "oportal"
-version = "0.5.3"
+version = "0.6.0"
 description = "Turn any browser into a physical interface for your AI agents."
 readme = "README.md"
 authors = [{ name = "Open WebUI, Inc." }]
@@ -25,6 +25,8 @@ dependencies = [
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2,<4"]
+# Finds and shows screens on Google Cast devices. Image links work without it.
+cast = ["pychromecast>=14,<15"]
 # Keep existing oportal[mcp] installs working.
 mcp = []
 

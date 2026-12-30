@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, Security
 from fastapi.security import APIKeyHeader
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
 from .env import DATA_DIR
 from .models.stores import Permission, Stores
@@ -56,12 +56,49 @@ class Approval(Label):
     id: str
 
 
+class ImageSettings(BaseModel, extra="forbid"):
+    """A screen Portal draws itself, for a device that can only show pictures."""
+
+    width: int = Field(ge=64, le=3840)
+    height: int = Field(ge=64, le=2160)
+    theme: Literal["light", "dark"] = "dark"
+    timezone: str = Field("", max_length=64, pattern=r"^[A-Za-z0-9_+/-]*$")
+    input: bool = False
+
+
+class ScreenInput(BaseModel, extra="forbid"):
+    """One browser-style event. Pointer positions run from 0 to 1 across the picture."""
+
+    type: Literal["key", "pointer", "text"]
+    key: Literal["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "Escape", "Tab", "Backspace"] | None = None
+    x: float = Field(0, ge=0, le=1, allow_inf_nan=False)
+    y: float = Field(0, ge=0, le=1, allow_inf_nan=False)
+    text: str = Field("", max_length=1024)
+
+    @model_validator(mode="after")
+    def check_key(self):
+        if (self.type == "key") != (self.key is not None):
+            raise ValueError("Key events need a key")
+        return self
+
+
+class CastDevice(BaseModel):
+    id: str
+    name: str
+    host: str
+    port: int
+    model: str = ""
+
+
 class Device(Label):
     id: str
     credential_hash: str
     browser: str
     paired_at: AwareDatetime
     last_seen: AwareDatetime
+    # Image screens have a link instead of a browser. credential_hash is then the hash of the link's secret.
+    image: ImageSettings | None = None
+    cast: CastDevice | None = None
 
 
 class Pending(Device):
@@ -150,6 +187,10 @@ keys: dict[str, Key] = read("keys.json", Key)
 pending: dict[str, Pending] = {}
 attempts = deque()
 denied: dict[str, float] = {}
+# Hashes of the cookies Portal gives its own image renderer, by viewer. Never saved.
+renderers: dict[str, str] = {}
+# Viewers whose picture is on a Google Cast device now.
+casting: set[str] = set()
 
 
 def store_access(owner: str | None, store: str) -> Permission | None:
@@ -215,13 +256,18 @@ def credential(request: Request):
     return digest(request.cookies.get(cookie(request), ""))
 
 
+def paired(hashed: str) -> Device | None:
+    if viewer := renderers.get(hashed):
+        return devices.get(viewer)
+    # An image link only shows pictures. It never works as a viewer's cookie.
+    return next((d for d in devices.values() if not d.image and secrets.compare_digest(d.credential_hash, hashed)), None)
+
+
 def device(request: Request) -> Device | None:
     if not REQUIRED:
         return None
-    hashed = credential(request)
-    for item in devices.values():
-        if secrets.compare_digest(item.credential_hash, hashed):
-            return item
+    if item := paired(credential(request)):
+        return item
     raise HTTPException(401, "Viewer approval required")
 
 
@@ -236,12 +282,18 @@ def browser(agent: str):
     return product + (" · " + system if system else "")
 
 
+def online(display) -> bool:
+    """Whether the screen is in front of someone. Drawing a picture is not enough for a Cast device."""
+    record = devices.get(display.viewer)
+    return display.viewer in casting if record and record.cast else bool(display.client)
+
+
 def snapshot(displays):
     return {
         "required": REQUIRED,
         "pending": [p.model_dump(mode="json", exclude={"credential_hash", "last_seen"}) for p in pending.values()],
         "paired": [dict(d.model_dump(mode="json", exclude={"credential_hash"}),
-                        online=bool(displays.get(d.id) and displays[d.id].client)) for d in devices.values()] if REQUIRED else [],
+                        online=d.id in displays and online(displays[d.id])) for d in devices.values()] if REQUIRED else [],
         "keys": [k.public() for k in keys.values()],
     }
 
@@ -290,9 +342,8 @@ def install(app, displays, changed, rename, revoke, unpair):
             raise HTTPException(403, "Invalid pairing origin")
         prune()
         hashed = credential(request)
-        for known in devices.values():
-            if known.credential_hash == hashed:
-                return {"status": "approved", "id": known.id, "name": known.name}
+        if known := paired(hashed):
+            return {"status": "approved", "id": known.id, "name": known.name}
         for item in pending.values():
             if item.credential_hash == hashed:
                 item.last_seen = datetime.now(UTC)

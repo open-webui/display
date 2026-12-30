@@ -23,5 +23,20 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0,source=/uv,target=/bin/uv \
 USER 10001:10001
 CMD ["oportal"]
 
+FROM alpine:3.22 AS launcher
+RUN apk add --no-cache gcc musl-dev
+COPY docker/chromium.c .
+RUN gcc -Os -static -Wall -Werror -o /portal-chromium chromium.c
+
+# Draws image screens for devices without a browser. Published as :chromium.
+FROM default AS chromium
+USER root
+RUN apk add --no-cache chromium-headless-shell font-noto font-noto-emoji && chmod 700 /app/data
+RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0,source=/uv,target=/bin/uv \
+    uv sync --locked --no-dev --no-cache --extra postgres --extra cast
+COPY --from=launcher --chown=0:10001 --chmod=4750 /portal-chromium /usr/local/bin/portal-chromium
+ENV PORTAL_CHROMIUM=/usr/local/bin/portal-chromium PORTAL_CHROMIUM_ISOLATED=1
+USER 10001:10001
+
 # Compatibility target for existing builds.
 FROM default AS mcp

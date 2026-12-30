@@ -31,7 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import access, trusted
+from . import access, images, trusted
 from .access import Caller, Grant, header as api_key_header, verify_admin, verify_api_key
 from .env import DATA_DIR as files, PERSIST as persist
 from .events import store_events
@@ -81,6 +81,7 @@ async def lifespan(_app: object) -> AsyncIterator[None]:
         with suppress(asyncio.CancelledError):
             await maintenance
         await notifications.stop()
+        await screens.stop()
         await database.async_engine.dispose()
         for display in [broadcast, *displays.values()]:
             if display.timer:
@@ -396,6 +397,7 @@ def unpair(viewer_id):
             tabs[client].close()
             if job := media.pending.get(client):
                 job.fail(403, "Viewer unpaired")
+    screens.forget(viewer_id)
     notifications.forget(viewer_id)
     media.forget(viewer_id)
     notify_viewers()
@@ -450,6 +452,8 @@ async def update_viewer(id: str, viewer: Registration | Message | access.ViewerR
             access.write("viewers.json", access.devices)
     info = media.report(id, ViewerReport(**viewer.model_dump(exclude={"identity"})), viewer.identity,
                         paired.id if paired else None)
+    if paired and paired.image:
+        info.image, info.speaker = True, False
     if info.id not in displays:
         # Duplicate tabs and clients without browser storage have temporary IDs.
         folder = history_dir / info.id if persist and len(info.id) == 24 else None
@@ -867,7 +871,7 @@ async def history_events(
                 "access": {**access.snapshot(displays), "stores": [
                     s.model_dump(mode="json") for s in Stores.records.values()]},
                 "state": layer.state,
-                "viewers": [{"id": d.viewer, "name": d.selection.name, "online": bool(d.client),
+                "viewers": [{"id": d.viewer, "name": d.selection.name, "online": access.online(d),
                              "inherit": d.selection.inherit, "screens": d.entries(), "stores": current_stores(d)}
                             for d in displays.values()],
                 "overrides": any(not d.selection.inherit or d.selection.state is not None for d in displays.values()),
@@ -1175,3 +1179,4 @@ examples["clear"] = {"summary": "Clear the screen", "value": {"content": None}}
 store_events.on_stores.append(notify_history)
 store_events.on_data.append(notify_history)
 prune = access.install(app, displays, notify_history, rename, revoke, unpair)
+screens = images.Screens(app, displays, rename, notify_history, lambda: stopping)

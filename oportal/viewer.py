@@ -54,6 +54,8 @@ class Viewer(ViewerReport):
     id: str
     state: dict[str, Any] = Field(default_factory=dict)
     updated_at: datetime | None = None
+    image: bool = Field(False, description="Shown as still pictures that refresh every few seconds or slower. "
+                                           "No sound, video or animation. Prefer large text and persistent content over short overlays.")
     overlays: list[str] = Field(default_factory=list, description="Active overlay IDs. Empty string denotes unnamed.")
 
 

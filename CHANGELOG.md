@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.0] - 2026-12-30
+
+### Added
+
+- **Add screen** in Admin, with a QR code for devices that have a browser.
+- Image links show a Portal screen on devices without a browser, such as ESP32 and e-ink displays. Portal draws the screen on the server. Touch and buttons are optional.
+- Show Portal on Chromecast, Google TV and other Google Cast displays from Admin, with nothing to install on them.
+- `:chromium` Docker image with Chromium included. `:latest` stays the same size.
+
 ## [0.5.3] - 2026-12-30
 
 ### Added

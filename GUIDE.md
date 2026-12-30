@@ -105,6 +105,80 @@ The equivalent MCP arguments for `set_portal_state` are `{"viewer":"Kitchen","ov
 
 Reuse an overlay ID to replace it. Send `{"viewer":"Kitchen","overlay":true,"overlay_id":"timer","content":null}` to remove it. Omitting `overlay_id` addresses the unnamed overlay. Older callers of `set_portal` may use `id` as an alias. Each viewer supports 16 overlays. You can also stop them in **Viewer settings → Advanced → Active overlays**.
 
+## Screens without a browser
+
+Portal can draw a screen on the server and hand it out as a picture, for devices that only show images. Agents use it like any other viewer. State, stores and the standby clock all work.
+
+This needs Chromium on the server:
+
+- **Docker** — Use `ghcr.io/open-webui/portal:chromium` instead of `:latest`. Keep the same volume and settings.
+- **uvx** — Portal finds an installed Chrome or Chromium on macOS and Linux. Run `uvx 'oportal[cast]@latest'` to include Google Cast support.
+
+In **Admin → Viewers**, choose **Add screen**.
+
+| Device | What to do |
+| --- | --- |
+| ESP32, e-ink display or photo frame | Choose **Image link**, set its size and copy the link into the device. |
+| Chromecast, Google TV or Nest Hub | Pick it under **Google Cast** and choose **Show Portal**. |
+
+Portal must be on the same network as a Cast device to find it. In Docker, that needs `--network host`. If someone opens another app on it, Portal stops casting. To bring it back, or after restarting Portal, choose **⋯ → Show Portal**.
+
+These screens are still pictures, so they have no sound, video, camera or microphone, and animation looks choppy. In `get_portal`, agents see `"image": true`. A short overlay can disappear before a slow device asks for its next picture. Up to eight screens can be active at once. Portal stops drawing a screen after two minutes without a request, and shows it as offline until the next one. A Cast device is online only while Portal is showing on it.
+
+### Image links
+
+```sh
+curl -o screen.jpg 'http://<server>:8000/screen/<secret>.jpg'
+```
+
+Change `.jpg` to `.png` for PNG. Send the last `ETag` as `If-None-Match` to get `304` when nothing changed. Add `?wait=30` to hold the request for up to 30 seconds until the picture changes.
+
+Anyone with the link can see that screen, but not control it or open anything else. Portal stores only its hash. **⋯ → New link** replaces it and stops the old one.
+
+With **Touch and buttons** on, a device can also send input:
+
+```sh
+curl 'http://<server>:8000/screen/<secret>/input' -H 'Content-Type: application/json' -d '{"type":"pointer","x":0.4,"y":0.7}'
+```
+
+Pointer positions run from 0 to 1 across the picture. Use `{"type":"key","key":"Enter"}` for arrows, `Enter`, `Escape`, `Tab` and `Backspace`, or `{"type":"text","text":"hello"}` to type.
+
+### ESP32 with ESPHome
+
+Add this to a device whose display already works in [ESPHome](https://esphome.io/components/online_image/). Create the link at the display’s exact size. Displays larger than 320×240 usually need a board with PSRAM.
+
+```yaml
+http_request:
+  verify_ssl: false # For http:// links.
+
+online_image:
+  - id: portal
+    url: "http://<server>:8000/screen/<secret>.jpg"
+    format: JPEG
+    type: RGB565
+    update_interval: 5s
+    on_download_finished:
+      - component.update: my_display
+
+display:
+  - id: my_display
+    # Keep your board's display settings here.
+    update_interval: never
+    lambda: |-
+      it.image(0, 0, id(portal));
+```
+
+Use a much longer `update_interval` for e-ink or batteries. Don’t add `?wait` here, because it would pause the device.
+
+### How Portal protects the server
+
+Agents write these pages, and here they run on your server instead of a tablet.
+
+- They can load public addresses only. To allow devices on your network, such as a camera, set `PORTAL_SCREENS_ALLOW_PRIVATE=true`. This also exposes other private services the server can reach.
+- In `:chromium`, Chromium runs as a separate user that can’t read Portal’s data or keys. Docker’s default settings block Chromium’s own sandbox. Portal uses it when your container allows it.
+- `:chromium` can’t draw with `--security-opt no-new-privileges`, because it could not switch users.
+- Set `PORTAL_CHROMIUM` to use a specific Chromium program. Outside Docker, it runs as the same user as Portal, with its sandbox on.
+
 ## Shared stores
 
 A store is one JSON object that agents and screens share. It outlives screens, syncs live to every attached screen and needs no agent running. Agents create stores as they need them, or you can in **Admin → Stores**. The server key can already use every store. For other keys, choose [store access](#store-access) in **Admin → API Keys**.
@@ -447,7 +521,7 @@ docker run -d --pull=always --network host --restart unless-stopped \
   -e PORTAL_API_KEY -v portal-data:/app/data ghcr.io/open-webui/portal:latest
 ```
 
-Both `:latest` and `:mcp` serve MCP by default. To disable it, append `oportal --no-mcp` after the image name.
+Use `:chromium` for [screens without a browser](#screens-without-a-browser). Both `:latest` and `:mcp` serve MCP by default. To disable it, append `oportal --no-mcp` after the image name.
 
 ## From source
 
@@ -506,6 +580,9 @@ Send the admin key in `X-API-Key`. These operations stay out of the agent tool l
 | Rename a viewer | `PATCH /admin/viewers/{id}` with `{"name":"Dining"}` |
 | Deny a pairing request | `DELETE /admin/pairings/{id}` |
 | Delete a viewer and its screens and state | `DELETE /admin/viewers/{id}` |
+| Create an image link | `POST /admin/screens` with `{"name":"Desk","image":{"width":800,"height":480}}`. Copy `url` from the response. |
+| Replace an image link | `POST /admin/screens/{id}/link` |
+| Find Cast devices, or show Portal on one again | `GET /admin/screens/cast`, or `POST /admin/screens/{id}/show` |
 | List key metadata | `GET /admin/keys` |
 | List stores | `GET /admin/stores` |
 | Rename or delete a store | `PATCH /admin/stores/{id}` with `{"name":"Groceries"}`, or `DELETE /admin/stores/{id}`. Deleting removes its data. |
