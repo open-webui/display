@@ -22,7 +22,7 @@ That matters to everyone else in the kitchen, too. They can’t glance at your c
 
 Getting an agent into your kitchen sounds like a hardware problem. Somebody would have to design a device, manufacture it, ship it and persuade you to find room for it on the counter.
 
-Most of that has already happened. Any screen with a compatible browser can be a Portal, and it doesn’t have to be a separate device. It can be a window next to your editor, on the laptop you’re already using.
+Most of that has already happened. Any screen with a compatible browser can be a Portal, and so can [many without one](GUIDE.md#screens-without-a-browser). It doesn’t have to be a separate device. It can be a window next to your editor, on the laptop you’re already using.
 
 When you want one somewhere else, the TV already faces the couch, and the old phone in your drawer has a camera, a microphone and a speaker. If you allow it, an agent can use those to notice things you’d never type into a chat. For many people, the marginal hardware cost would be **$0**.
 
@@ -37,7 +37,7 @@ For a room that doesn’t have a screen yet, a used tablet costs about as much a
 
 Board prices are retail listings. Tablet prices are rounded averages from a small sample of [Swappa sales reported in October 2026](https://swappa.com/blog/used-amazon-fire-tablet-buyers-guide/).
 
-Neither board can run a modern browser, so every new idea would mean writing new firmware. The tablet just opens the next page your agent writes.
+Neither board can run a modern browser. You can set up the ESP32 once to show pictures of a Portal screen, and your agent can change what’s on it without new firmware. The tablet opens the page itself, so it also gets sound, video and smooth animation.
 
 ## Can’t the agent just serve a webpage?
 

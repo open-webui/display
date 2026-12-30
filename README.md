@@ -1,10 +1,10 @@
 ## Portal
 
-**Turn any browser into a physical interface for your AI agents.**
+**Turn any device into a physical interface for your AI agents.**
 
 <a href="https://github.com/open-webui/portal/blob/main/examples/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/open-webui/portal/main/.github/demo-dark.webp"><img src="https://raw.githubusercontent.com/open-webui/portal/main/.github/demo.webp" width="100%" alt="A home with Portal running in four rooms. Each request is typed into a prompt bar, then the camera glides to the screen that answers it: a morning briefing on the kitchen tablet, a project board on the office TV, train departures by the front door and an alarm clock on the bedside phone."></picture></a>
 
-Most rooms already have a phone, tablet, laptop, or TV that can run Portal. No dedicated hardware or native app required. Just tell your agent what you want and where you want it.
+Most rooms already have a phone, tablet, laptop, or TV that can run Portal. No dedicated hardware or native app required. Chromecasts, e-ink displays and ESP32 screens [work too](GUIDE.md#screens-without-a-browser). Just tell your agent what you want and where you want it.
 
 Finally, a job for that old tablet in your drawer. We have JARVIS at home.
 

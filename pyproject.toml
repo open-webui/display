@@ -1,7 +1,7 @@
 [project]
 name = "oportal"
 version = "0.6.0"
-description = "Turn any browser into a physical interface for your AI agents."
+description = "Turn any device into a physical interface for your AI agents."
 readme = "README.md"
 authors = [{ name = "Open WebUI, Inc." }]
 requires-python = ">=3.12"
