@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.3] - 2026-12-30
+
+### Added
+
+- **Show on all viewers** in Admin copies a viewer’s screen to Broadcast and shows it everywhere, after you confirm. You can also save it to Broadcast without showing it.
+- Drag a saved screen onto any other viewer or **Broadcast** in Admin to copy it there. State and stores are not copied.
+
 ## [0.5.2] - 2026-12-28
 
 ### Added
