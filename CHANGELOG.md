@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.1] - 2027-01-01
+
+### Changed
+
+- The pairing screen now links directly to **Portal Admin → Devices** in a new tab so the approval code stays visible.
+
 ## [0.8.0] - 2026-12-30
 
 ### Added

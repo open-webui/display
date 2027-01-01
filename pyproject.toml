@@ -1,6 +1,6 @@
 [project]
 name = "oportal"
-version = "0.8.0"
+version = "0.8.1"
 description = "Turn any device into a physical interface for your AI agents."
 readme = "README.md"
 authors = [{ name = "Open WebUI, Inc." }]
