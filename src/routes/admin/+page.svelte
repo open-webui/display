@@ -426,6 +426,7 @@
   }
 
   onMount(() => {
+    if (location.hash === '#devices') changePage('Devices');
     try {
       collapsed = localStorage.getItem('portal.sidebarCollapsed') === 'true';
       const width = Number(localStorage.getItem('sidebarWidth'));

@@ -67,7 +67,10 @@
     <h1 class="text-base font-medium" aria-live="polite">{message}</h1>
     {#if code}
       <p class="mt-2 text-3xl font-medium tracking-widest tabular-nums">{code.slice(0,3)} {code.slice(3)}</p>
-      <p class="mt-4 text-xs text-base-600 dark:text-base-400">Approve this device in Admin → Devices</p>
+      <p class="mt-4 text-xs text-base-600 dark:text-base-400">
+        Approve this device in
+        <a href="/admin#devices" target="_blank" rel="noopener" class="underline underline-offset-2">Portal Admin → Devices</a>
+      </p>
     {:else if denied}
       <button class="mt-4 h-7 cursor-pointer rounded-lg bg-base-100 px-2.5 text-xs text-base-800 transition-colors hover:bg-base-200 dark:bg-white/[.08] dark:text-base-100 dark:hover:bg-base-800" onclick={retry}>Request again</button>
     {/if}

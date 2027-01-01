@@ -10,7 +10,7 @@ The examples use `PORTAL_URL` for the server and `PORTAL_API_KEY` for the caller
 
 Devices were called viewers up to 0.6. Requests that still use `viewer` or `/admin/viewers` keep working.
 
-Open Portal on the device. In [Admin → Devices](http://localhost:8000/admin), compare the six digits on screen, keep or edit the suggested name and click **Approve**. There’s nothing to type on the device. A request disappears within about 20 seconds of closing the browser. Otherwise, it expires after five minutes and refreshes automatically. Use **Deny** for an unexpected request.
+Open Portal on the device. In [Admin → Devices](http://localhost:8000/admin#devices), compare the six digits on screen, keep or edit the suggested name and click **Approve**. There’s nothing to type on the device. A request disappears within about 20 seconds of closing the browser. Otherwise, it expires after five minutes and refreshes automatically. Use **Deny** for an unexpected request.
 
 - Before approval the browser can only see the pairing screen. A paired browser reconnects using an HTTP-only cookie. Tabs in the same browser profile share the device. Clearing site data requires approval again.
 - In **Device settings**, edit **Device name** and choose **Save**. A paired browser can rename only itself. In **Admin → Devices**, choose **⋯ → Edit**, enter the new name and select **Save**. Press Escape to cancel.
